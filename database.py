@@ -233,6 +233,13 @@ class Database:
                    ROUND(100.0*AVG(CASE WHEN {CONGESTED} THEN 1 ELSE 0 END),1) AS pct_congested
             FROM traffic_records WHERE hour BETWEEN 7 AND 21 {where} GROUP BY band ORDER BY band""", args)
 
+    def typical_volumes(self, city: str, is_weekend: int) -> dict:
+        """{(location_id, hour): average vehicles/hour} for one city and day type."""
+        rows = self._rows("""
+            SELECT location_id, hour, CAST(ROUND(AVG(vehicle_count)) AS INTEGER) AS vehicles FROM traffic_records
+            WHERE city = ? AND is_weekend = ? GROUP BY location_id, hour""", (city, is_weekend))
+        return {(r["location_id"], r["hour"]): r["vehicles"] for r in rows}
+
     def typical_slot(self, location_id: str, hour: int, is_weekend: int) -> dict | None:
         rows = self._rows(f"""
             SELECT COUNT(*) AS n, CAST(ROUND(AVG(vehicle_count)) AS INTEGER) AS vehicles, ROUND(AVG(avg_speed_kmph),1) AS speed,

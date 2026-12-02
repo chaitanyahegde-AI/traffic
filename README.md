@@ -10,6 +10,7 @@ A 100% software-only Flask web application that predicts traffic congestion (Low
 |---|---|
 | Dashboard: KPIs, hourly volume by city, congestion distribution, city comparison, hotspots | `/` |
 | Congestion prediction by corridor, date, hour, vehicle volume and rainfall, with class probabilities and advice | `/predict` |
+| **Route planner (Bengaluru):** any start → any destination on every drivable road, **fastest vs shortest** route, best time to leave | `/route` |
 | Location-wise ranking, day × hour peak heatmap, weekday vs weekend, monthly trend | `/analysis` |
 | Weather impact: rainfall band vs speed and congestion | `/analysis` |
 | Historical prediction records: filter, delete, export | `/history` |
@@ -62,6 +63,10 @@ app.py               Flask routes (pages, JSON API, report downloads)
 database.py          SQLite schema + analytics SQL queries
 reports.py           CSV and PDF (ReportLab) report builders
 setup_data.py        Builds dataset -> model -> database (runs automatically on first start)
+routing/
+  build_graph.py     Downloads Bengaluru roads from OpenStreetMap -> data/roads/bengaluru_roads.npz
+  router.py          Fastest/shortest path (Dijkstra), time-of-day speeds, hotspot ML integration
+  landmarks.py       Well-known Bengaluru places for quick search
 ml/
   locations.py       Cities, 15 corridors, holidays, congestion thresholds
   dataset.py         Synthetic data generator, real-data preparation, chronological split
@@ -70,9 +75,20 @@ ml/
   artifacts/         model.joblib + metrics.json (generated)
 templates/           Jinja2 pages (Tailwind CSS)
 static/              CSS, JavaScript, bundled Chart.js, SVG illustrations
-tests/test_app.py    Pytest suite (21 tests)
+tests/               Pytest suite (26 tests) + synthetic road grid for routing tests
 docs/                Database schema, dataset, testing and report-outline documents
 ```
+
+## Route planner: fastest vs shortest
+
+`/route` finds routes between **any two points in Bengaluru**: search a landmark, a road name, or an address, or click on the map. It uses the full OpenStreetMap drivable road network for Bengaluru, including Electronic City, Whitefield, Yelahanka and the airport. That network is shipped as `data/roads/bengaluru_roads.npz`, so no download is needed.
+
+- **Shortest route** = least distance (Dijkstra on road length).
+- **Fastest route** = least *estimated travel time at your departure hour* (Dijkstra on time). Each road's speed comes from its class (main road vs side street), the hour's congestion level, and rainfall. Around the five monitored hotspots (Silk Board, ORR Marathahalli, Hebbal, KR Puram, Hosur Road), the trained ML model's prediction sets the speed on the main roads.
+- A chart shows how long the trip takes for every departure hour, so you can see the best time to leave.
+- Travel times are **estimates, not live traffic**. Map tiles and address search need internet. Landmark and road-name search works offline.
+
+To refresh the road map from OpenStreetMap: `pip install osmnx` then `python -m routing.build_graph`.
 
 ## How the ML works (short version)
 

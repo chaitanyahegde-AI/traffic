@@ -58,3 +58,22 @@ body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSyst
 .cm { border-collapse: separate; border-spacing: 2px; font-size: .72rem; }
 .cm td, .cm th { padding: .35rem .45rem; text-align: center; }
 .cm td { border-radius: 4px; font-variant-numeric: tabular-nums; }
+
+/* Route planner */
+:root { --low: #34d399; --moderate: #fbbf24; --high: #fb923c; --severe: #f43f5e; }
+.pin { display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 999px; font-size: .7rem; font-weight: 700; color: #0f172a; }
+.pin-from { background: #67e8f9; } .pin-to { background: #f472b6; }
+.pin-map { width: 28px; height: 28px; font-size: .8rem; border: 2px solid #0f172a; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.suggest { position: absolute; top: 100%; left: 0; right: 0; z-index: 1000; margin-top: .25rem; background: #0c1726; border: 1px solid #334155; border-radius: .65rem; max-height: 18rem; overflow-y: auto; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
+.suggest li { padding: .55rem .75rem; cursor: pointer; font-size: .82rem; border-bottom: 1px solid rgba(255,255,255,.04); }
+.suggest li:hover { background: rgba(103,232,249,.08); }
+.suggest li.muted { color: #64748b; cursor: default; }
+.tag { font-size: .62rem; text-transform: uppercase; letter-spacing: .05em; padding: .05rem .35rem; border-radius: .3rem; margin-right: .45rem; }
+.tag-place { background: rgba(103,232,249,.15); color: #67e8f9; }
+.tag-road { background: rgba(167,139,250,.15); color: #c4b5fd; }
+.tag-address { background: rgba(251,191,36,.15); color: #fcd34d; }
+.route-card { display: block; width: 100%; text-align: left; padding: 1rem 1.1rem; border-radius: 1rem; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); }
+.route-card:hover { border-color: rgba(103,232,249,.4); }
+.route-card-active { border-color: #67e8f9; background: rgba(103,232,249,.06); }
+.map-hint { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 500; background: #0f172a; color: #67e8f9; border: 1px solid #67e8f9; border-radius: 999px; padding: .4rem 1rem; font-size: .8rem; }
+.leaflet-container { background: #0b1423; font-family: inherit; }

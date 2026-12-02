@@ -25,7 +25,7 @@ COLUMNS = [
 ]
 
 
-def _demand_profile(hours: np.ndarray, weekend: np.ndarray, friday: np.ndarray, am: float, pm: float) -> np.ndarray:
+def demand_profile(hours: np.ndarray, weekend: np.ndarray, friday: np.ndarray, am: float, pm: float) -> np.ndarray:
     """Volume/capacity ratio by hour of day: night trough, daytime plateau, AM and PM peaks."""
     day = 1 / (1 + np.exp(-(hours - 6.5) * 1.5)) * 1 / (1 + np.exp((hours - 22.5) * 1.2))
     am_amp = np.where(weekend, 0.05, 0.42)
@@ -70,7 +70,7 @@ def generate_synthetic_dataset(start: str = "2024-01-01", end: str = "2025-06-30
     for loc in LOCATIONS:
         cfg = CITIES[loc["city"]]
         rain = rain_by_city[loc["city"]]
-        ratio = _demand_profile(hours, weekend_like, friday, cfg["am_peak"], cfg["pm_peak"])
+        ratio = demand_profile(hours, weekend_like, friday, cfg["am_peak"], cfg["pm_peak"])
         ratio = ratio * loc["demand_factor"] * season * (1 + 0.04 * years_elapsed) * np.where(holiday, 0.85, 1.0)
         ratio *= rng.lognormal(0, 0.09, len(index))
         vehicles = np.round(loc["capacity_vph"] * ratio).astype(int)

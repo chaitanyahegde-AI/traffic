@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+{% block title %}Route planner{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">{% endblock %}
+{% block content %}
+<section class="max-w-7xl mx-auto px-4 sm:px-5 py-8">
+  <div class="flex flex-col md:flex-row md:items-end justify-between gap-3">
+    <div><p class="eyebrow">Bengaluru route planner</p>
+      <h1 class="text-2xl sm:text-3xl font-bold mt-2">Fastest route, not just the shortest</h1>
+      <p class="text-slate-400 text-sm mt-2 max-w-3xl">Pick any two points in Bengaluru. The planner searches every drivable road and compares the <b class="text-cyan-300">fastest</b> route (least estimated time for your departure hour) with the <b class="text-slate-200">shortest</b> route (least distance).</p></div>
+    {% if road_stats %}<span class="text-xs text-slate-500 shrink-0">{{ "{:,}".format(road_stats.edges) }} road segments · OpenStreetMap</span>{% endif %}
+  </div>
+
+{% if not roads_ready %}
+  <div class="panel p-6 mt-6 text-sm text-slate-300">
+    <h2 class="font-semibold text-lg">Road network not found</h2>
+    <p class="mt-2">The file <code>data/roads/bengaluru_roads.npz</code> is missing. Build it once (needs internet, takes a few minutes):</p>
+    <pre class="bg-slate-900 rounded-lg p-3 mt-3 text-cyan-200">pip install osmnx
+python -m routing.build_graph</pre>
+  </div>
+{% else %}
+  <div class="grid lg:grid-cols-[380px_1fr] gap-5 mt-6">
+    <div class="space-y-5">
+      <form id="route-form" class="panel p-5 space-y-4" autocomplete="off">
+        {% for key, label, letter in [('from', 'Start', 'A'), ('to', 'Destination', 'B')] %}
+        <div class="field relative">
+          <span class="flex items-center gap-2"><span class="pin pin-{{ key }}">{{ letter }}</span>{{ label }}</span>
+          <div class="flex gap-2">
+            <input id="{{ key }}-input" placeholder="Search a place, road or address" aria-label="{{ label }}">
+            <button type="button" class="btn btn-ghost px-3 py-2 text-xs shrink-0" data-pick="{{ key }}" title="Click on the map to choose">Map</button>
+          </div>
+          <ul id="{{ key }}-suggest" class="suggest hidden" role="listbox"></ul>
+        </div>
+        {% endfor %}
+        <button type="button" id="swap" class="text-xs text-cyan-300">⇅ Swap start and destination</button>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="field">Date<input type="date" id="travel_date" value="{{ today }}"></label>
+          <label class="field">Leave at
+            <select id="hour">{% for h in range(24) %}<option value="{{ h }}" {% if h == now_hour %}selected{% endif %}>{{ "%02d"|format(h) }}:00</option>{% endfor %}</select></label>
+        </div>
+        <label class="field">Rainfall (mm/hour)<input type="number" id="rain_mm" min="0" max="200" step="0.5" value="0"></label>
+        <button type="submit" class="btn btn-primary w-full py-3" id="go">Find fastest route</button>
+        <p id="route-error" class="text-rose-300 text-sm" role="alert"></p>
+        <p class="text-xs text-slate-500">Tip: click the map once for the start and again for the destination, or drag the A/B pins.</p>
+      </form>
+
+      <div id="cards" class="space-y-3 hidden"></div>
+    </div>
+
+    <div class="space-y-5 min-w-0">
+      <div class="panel p-2 relative">
+        <div id="map" class="rounded-xl" style="height:560px"></div>
+        <div id="map-hint" class="map-hint hidden"></div>
+        <div class="flex flex-wrap gap-3 px-3 py-2 text-xs text-slate-400">
+          {% for l in levels %}<span class="flex items-center gap-1.5"><span class="w-4 h-1.5 rounded" style="background:var(--{{ l|lower }})"></span>{{ l }}</span>{% endfor %}
+          <span class="flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-slate-300"></span>Shortest route</span>
+        </div>
+      </div>
+      <div id="details" class="grid md:grid-cols-2 gap-5 hidden">
+        <div class="panel p-5"><p class="eyebrow">Best time to leave</p><h2 class="font-semibold mt-1">Estimated travel time by departure hour</h2>
+          <div class="chart-box mt-3" style="height:240px"><canvas id="eta-chart" aria-label="Travel time by departure hour"></canvas></div></div>
+        <div class="panel p-5"><p class="eyebrow">Directions summary</p><h2 class="font-semibold mt-1" id="steps-title">Roads on the fastest route</h2>
+          <ol id="steps" class="mt-3 space-y-1.5 text-sm max-h-60 overflow-y-auto pr-1"></ol></div>
+      </div>
+    </div>
+  </div>
+  <p class="text-xs text-slate-500 mt-4">Travel times are estimates from a time-of-day congestion model and the ML predictions for the 5 monitored hotspots. They are <b>not live traffic</b>. Map data © OpenStreetMap contributors (ODbL). Address search uses OpenStreetMap Nominatim and needs internet.</p>
+{% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+{% if roads_ready %}
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+const BOUNDS = {{ bounds | tojson }};
+const map = L.map("map", { zoomControl: true }).fitBounds(BOUNDS);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+map.setView([12.9716, 77.5946], 12);
+
+const state = { from: null, to: null, pick: null, result: null, selected: "fastest" };
+const markers = {};
+const routeLayer = L.layerGroup().addTo(map);
+const $ = id => document.getElementById(id);
+
+function pinIcon(letter, cls) {
+  return L.divIcon({ className: "", html: `<span class="pin pin-${cls} pin-map">${letter}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+}
+
+function setPoint(key, lat, lon, label) {
+  state[key] = { lat, lon, label };
+  $(`${key}-input`).value = label || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  if (markers[key]) markers[key].setLatLng([lat, lon]);
+  else {
+    markers[key] = L.marker([lat, lon], { icon: pinIcon(key === "from" ? "A" : "B", key), draggable: true }).addTo(map);
+    markers[key].on("dragend", e => { const p = e.target.getLatLng(); setPoint(key, p.lat, p.lng, null); if (state.from && state.to) findRoute(); });
+  }
+}
+
+// ---------- search suggestions: offline places + road names, then online addresses ----------
+let searchTimer;
+function attachSearch(key) {
+  const input = $(`${key}-input`), list = $(`${key}-suggest`);
+  input.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const q = input.value.trim();
+    if (q.length < 2) { list.classList.add("hidden"); return; }
+    searchTimer = setTimeout(async () => {
+      const local = await fetchJSON(`/api/route/places?q=${encodeURIComponent(q)}`).catch(() => []);
+      render(local, true);
+      try {   // online address search (OpenStreetMap Nominatim), limited to Bengaluru
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=4&bounded=1&viewbox=${BOUNDS[0][1]},${BOUNDS[1][0]},${BOUNDS[1][1]},${BOUNDS[0][0]}&q=${encodeURIComponent(q)}`;
+        const online = (await (await fetch(url)).json()).map(r => ({ name: r.display_name.split(",").slice(0, 3).join(","), lat: +r.lat, lon: +r.lon, kind: "address" }));
+        if (input.value.trim() === q) render(local.concat(online), false);
+      } catch { /* offline: local results only */ }
+    }, 250);
+  });
+  function render(items, loading) {
+    list.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}"><span class="tag tag-${it.kind}">${it.kind}</span>${escapeHtml(it.name)}${it.km ? ` <span class="text-slate-500">· ${it.km} km of road</span>` : ""}</li>`).join("")
+      + (loading ? `<li class="muted">Searching addresses…</li>` : (items.length ? "" : `<li class="muted">No matches. Try clicking on the map.</li>`));
+    list._items = items;
+    list.classList.remove("hidden");
+  }
+  list.addEventListener("mousedown", e => {
+    const li = e.target.closest("[data-i]"); if (!li) return;
+    const it = list._items[+li.dataset.i];
+    setPoint(key, it.lat, it.lon, it.name); map.panTo([it.lat, it.lon]);
+    list.classList.add("hidden");
+  });
+  input.addEventListener("blur", () => setTimeout(() => list.classList.add("hidden"), 150));
+}
+attachSearch("from"); attachSearch("to");
+
+// ---------- pick on map ----------
+document.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
+  state.pick = b.dataset.pick;
+  $("map-hint").textContent = `Click on the map to set the ${state.pick === "from" ? "start (A)" : "destination (B)"}`;
+  $("map-hint").classList.remove("hidden");
+}));
+map.on("click", e => {
+  const key = state.pick || (!state.from ? "from" : "to");
+  setPoint(key, e.latlng.lat, e.latlng.lng, null);
+  state.pick = null; $("map-hint").classList.add("hidden");
+  if (state.from && state.to && key === "to") findRoute();
+});
+$("swap").addEventListener("click", () => {
+  const f = state.from, t = state.to;
+  if (t) setPoint("from", t.lat, t.lon, t.label); if (f) setPoint("to", f.lat, f.lon, f.label);
+  if (f && t) findRoute();
+});
+
+// ---------- routing ----------
+const COLORS = { Low: "#34d399", Moderate: "#fbbf24", High: "#fb923c", Severe: "#f43f5e" };
+async function findRoute() {
+  $("route-error").textContent = "";
+  if (!state.from || !state.to) { $("route-error").textContent = "Choose both a start and a destination."; return; }
+  const btn = $("go"); btn.disabled = true; btn.textContent = "Finding routes…";
+  try {
+    state.result = await fetchJSON("/api/route", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      from: state.from, to: state.to, travel_date: $("travel_date").value, hour: +$("hour").value, rain_mm: +$("rain_mm").value || 0 }) });
+    state.selected = "fastest";
+    draw();
+  } catch (err) { $("route-error").textContent = err.message; }
+  finally { btn.disabled = false; btn.textContent = "Find fastest route"; }
+}
+$("route-form").addEventListener("submit", e => { e.preventDefault(); findRoute(); });
+
+function draw() {
+  const r = state.result, sel = state.selected, other = sel === "fastest" ? "shortest" : "fastest";
+  routeLayer.clearLayers();
+  // unselected route underneath as a dashed line
+  r[other].segments.forEach(s => L.polyline(s.coords, { color: "#cbd5e1", weight: 4, opacity: .7, dashArray: "6 8" })
+    .on("click", () => { state.selected = other; draw(); }).addTo(routeLayer));
+  const bounds = [];
+  r[sel].segments.forEach(s => {
+    L.polyline(s.coords, { color: "#0f172a", weight: 9, opacity: .55 }).addTo(routeLayer);
+    L.polyline(s.coords, { color: COLORS[s.level], weight: 6, opacity: .95 }).bindTooltip(`${s.level} traffic`).addTo(routeLayer);
+    bounds.push(...s.coords);
+  });
+  if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
+
+  const f = r.fastest, s = r.shortest;
+  const saved = +(s.minutes - f.minutes).toFixed(1), extra = +(f.distance_km - s.distance_km).toFixed(2);
+  const verdict = r.same_route
+    ? "The fastest and shortest routes are the same for this trip and time."
+    : saved >= 1 ? `Fastest route saves about <b>${saved} min</b>${extra > 0 ? ` even though it is ${extra} km longer` : ""}.`
+    : "Both routes take about the same time at this hour.";
+  const card = (key, title) => {
+    const x = r[key], totalKm = Object.values(x.level_km).reduce((a, b) => a + b, 0) || 1;
+    return `<button type="button" class="route-card ${sel === key ? "route-card-active" : ""}" data-route="${key}">
+      <div class="flex justify-between items-start"><span class="font-semibold">${title}</span><span class="text-2xl font-bold tabular-nums">${Math.round(x.minutes)} <span class="text-sm font-normal text-slate-400">min</span></span></div>
+      <div class="text-sm text-slate-400 mt-1">${x.distance_km} km · avg ${x.avg_speed_kmph} km/h</div>
+      <div class="flex h-1.5 rounded-full overflow-hidden mt-3">${Object.entries(x.level_km).map(([l, km]) => `<span style="width:${km / totalKm * 100}%;background:${COLORS[l]}"></span>`).join("")}</div>
+      ${x.hotspots.length ? `<div class="text-xs text-slate-400 mt-2">Passes: ${x.hotspots.map(h => `${escapeHtml(h.name)}${h.level ? ` (${h.level})` : ""}`).join(", ")}</div>` : ""}
+    </button>`;
+  };
+  $("cards").innerHTML = `<div class="panel p-4 text-sm text-slate-200">${verdict}</div>` + card("fastest", "⚡ Fastest route") + card("shortest", "📏 Shortest route")
+    + (r.snap_distance_m.start > 300 || r.snap_distance_m.end > 300 ? `<p class="text-xs text-amber-300">A point was ${Math.max(r.snap_distance_m.start, r.snap_distance_m.end)} m from the nearest drivable road and was moved onto it.</p>` : "");
+  $("cards").classList.remove("hidden");
+  $("cards").querySelectorAll("[data-route]").forEach(b => b.addEventListener("click", () => { state.selected = b.dataset.route; draw(); }));
+
+  $("details").classList.remove("hidden");
+  $("steps-title").textContent = `Roads on the ${sel} route`;
+  $("steps").innerHTML = r[sel].steps.map(st => `<li class="flex justify-between gap-3"><span class="truncate">${escapeHtml(st.name)}</span><span class="text-slate-500 shrink-0 tabular-nums">${st.km} km · ${st.min} min</span></li>`).join("");
+
+  const best = f.minutes_by_hour.indexOf(Math.min(...f.minutes_by_hour));
+  drawChart("eta-chart", {
+    type: "line",
+    data: { labels: [...Array(24).keys()].map(hourLabel), datasets: [
+      { label: "Fastest route", data: f.minutes_by_hour, borderColor: "#22d3ee", backgroundColor: "#22d3ee22", fill: true, tension: .35, borderWidth: 2.5,
+        pointRadius: f.minutes_by_hour.map((_, h) => h === r.hour ? 5 : 0), pointBackgroundColor: "#fff" },
+      { label: "Shortest route", data: s.minutes_by_hour, borderColor: "#94a3b8", borderDash: [5, 4], tension: .35, pointRadius: 0, borderWidth: 2 },
+    ] },
+    options: { interaction: { mode: "index", intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: "minutes" } } },
+      plugins: { subtitle: { display: true, text: `Quickest departure for the fastest route: ${hourLabel(best)} (${f.minutes_by_hour[best]} min)`, color: "#94a3b8", padding: { bottom: 8 } } } },
+  });
+}
+</script>
+{% endif %}
+{% endblock %}

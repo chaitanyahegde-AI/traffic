@@ -6,7 +6,7 @@
 python -m pytest -q
 ```
 
-The 21 tests build a small 60-day dataset in a temporary folder, so your real `traffic.db` and model are untouched. They take about 5 seconds.
+The 26 tests build a small 60-day dataset in a temporary folder, so your real `traffic.db` and model are untouched. They take about 5 seconds.
 
 | Area | What is checked |
 |---|---|
@@ -21,6 +21,7 @@ The 21 tests build a small 60-day dataset in a temporary folder, so your real `t
 | Validation | bad location / date / hour / vehicles / rain → HTTP 400 with message |
 | Reports | CSV content, corridor count per city, PDF starts with `%PDF` |
 | Models | 3 models in metrics, deployed model is one of them |
+| Routing | on a synthetic road grid: fastest ≠ shortest when a main road detour is quicker; rush hour and rain are slower; route API and place search |
 
 ## Manual test checklist
 
@@ -39,3 +40,7 @@ The 21 tests build a small 60-day dataset in a temporary folder, so your real `t
 | 11 | `/reports` → each download | PDF opens with 5 sections; CSVs open in Excel |
 | 12 | Resize browser to phone width | No horizontal page scroll; nav scrolls sideways |
 | 13 | `python setup_data.py --rebuild` | Completes and app still works |
+| 14 | `/route` → Start "Majestic", Destination "Whitefield", leave 18:00 → Find | Two routes drawn; fastest is coloured by congestion; cards show time and distance |
+| 15 | Same trip at 03:00 | Travel time much lower; "best time to leave" chart dips at night |
+| 16 | Click the map twice / drag a pin | Start and destination set; route recalculates |
+| 17 | Search "100 Feet" | Road-name suggestions appear (offline); address results also appear when online |

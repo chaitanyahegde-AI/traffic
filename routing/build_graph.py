@@ -1,0 +1,102 @@
+"""Download Bengaluru's drivable road network from OpenStreetMap and save it as a compact file.
+
+    python -m routing.build_graph            # writes data/roads/bengaluru_roads.npz
+
+You only need this to refresh the map: the ready-made file is already in the repository.
+Requires `pip install osmnx` and an internet connection (it calls the Overpass API).
+
+Road data (c) OpenStreetMap contributors, available under the Open Database License (ODbL).
+
+File format (numpy .npz, all arrays):
+  node_lat, node_lon            float32 [N]   intersection coordinates
+  edge_u, edge_v                int32   [E]   directed edge from node u to node v (one-way streets respected)
+  edge_len                      float32 [E]   length in metres
+  edge_class                    uint8   [E]   index into `classes` (OSM highway=* value)
+  edge_name                     int32   [E]   index into `names` (-1 = unnamed)
+  geom_offset                   int32   [E+1] slice of geom_lat/geom_lon holding the edge's inner points
+  geom_lat, geom_lon            float32 [G]
+  classes, names                str arrays
+"""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+
+# Covers BBMP Bengaluru plus Electronic City, Whitefield, Yelahanka and the airport (KIA).
+BBOX = {"north": 13.23, "south": 12.78, "east": 77.80, "west": 77.45}
+DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "roads" / "bengaluru_roads.npz"
+
+
+def _first(value):
+    return value[0] if isinstance(value, list) else value
+
+
+def graph_to_arrays(G) -> dict:
+    """Convert an osmnx MultiDiGraph into the compact array format described above."""
+    nodes = list(G.nodes)
+    index = {n: i for i, n in enumerate(nodes)}
+    node_lat = np.array([G.nodes[n]["y"] for n in nodes], dtype=np.float32)
+    node_lon = np.array([G.nodes[n]["x"] for n in nodes], dtype=np.float32)
+
+    # Keep only the shortest of any parallel edges between the same two nodes.
+    best = {}
+    for u, v, data in G.edges(data=True):
+        if u == v:
+            continue
+        key = (index[u], index[v])
+        if key not in best or data["length"] < best[key]["length"]:
+            best[key] = data
+
+    classes, names = {}, {}
+    eu, ev, elen, ecls, ename, offsets, glat, glon = [], [], [], [], [], [0], [], []
+    for (u, v), data in best.items():
+        eu.append(u); ev.append(v); elen.append(data["length"])
+        cls = str(_first(data.get("highway", "unclassified")))
+        ecls.append(classes.setdefault(cls, len(classes)))
+        name = _first(data.get("name"))
+        ename.append(names.setdefault(str(name), len(names)) if isinstance(name, str) and name else -1)
+        geom = data.get("geometry")
+        if geom is not None:
+            coords = list(geom.coords)[1:-1]  # endpoints are the nodes themselves; osmnx orders points u -> v
+            glon.extend(c[0] for c in coords); glat.extend(c[1] for c in coords)
+        offsets.append(len(glat))
+
+    return {
+        "node_lat": node_lat, "node_lon": node_lon,
+        "edge_u": np.array(eu, dtype=np.int32), "edge_v": np.array(ev, dtype=np.int32),
+        "edge_len": np.array(elen, dtype=np.float32), "edge_class": np.array(ecls, dtype=np.uint8),
+        "edge_name": np.array(ename, dtype=np.int32), "geom_offset": np.array(offsets, dtype=np.int32),
+        "geom_lat": np.array(glat, dtype=np.float32), "geom_lon": np.array(glon, dtype=np.float32),
+        "classes": np.array(list(classes), dtype=str), "names": np.array(list(names), dtype=str),
+    }
+
+
+def save_arrays(arrays: dict, out: Path) -> None:
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out, **arrays)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", default=str(DEFAULT_OUT))
+    args = parser.parse_args()
+
+    import osmnx as ox  # imported here so the web app does not need osmnx installed
+
+    ox.settings.requests_timeout = 600
+    ox.settings.overpass_settings = "[out:json][timeout:{timeout}][maxsize:2000000000]"
+    print("Downloading Bengaluru drivable roads from OpenStreetMap (this can take several minutes) ...")
+    bbox = (BBOX["west"], BBOX["south"], BBOX["east"], BBOX["north"])
+    G = ox.graph_from_bbox(bbox, network_type="drive", simplify=True, retain_all=False, truncate_by_edge=True)
+    G = ox.truncation.largest_component(G, strongly=True)  # every node can reach every other node
+    print(f"  {G.number_of_nodes():,} intersections, {G.number_of_edges():,} road segments")
+    arrays = graph_to_arrays(G)
+    save_arrays(arrays, Path(args.out))
+    print(f"Saved {args.out} ({Path(args.out).stat().st_size / 1e6:.1f} MB)")
+
+
+if __name__ == "__main__":
+    main()

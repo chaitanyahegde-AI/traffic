@@ -13,8 +13,11 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, render_template, request
 
 from database import Database
-from ml.locations import CITIES, CONGESTION_LEVELS, LOCATION_BY_ID, LOCATIONS
+import numpy as np
+
+from ml.locations import CITIES, CONGESTION_LEVELS, LOCATION_BY_ID, LOCATIONS, is_holiday
 from ml.predictor import CongestionPredictor
+from routing.landmarks import search_landmarks
 from reports import build_pdf, to_csv
 from setup_data import dataset_info, default_paths, ensure_ready
 
@@ -28,11 +31,39 @@ def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.json.sort_keys = False  # keep Low -> Severe ordering in JSON responses
     app.config.update(default_paths())
+    app.config["ROADS_PATH"] = Path(__file__).resolve().parent / "data" / "roads" / "bengaluru_roads.npz"
     app.config.update(config or {})
 
     ensure_ready(app.config, synthetic_kwargs=app.config.get("SYNTHETIC_KWARGS"), fast=app.config.get("FAST_TRAINING", False))
     db = Database(app.config["DB_PATH"])
     predictor = CongestionPredictor(Path(app.config["MODEL_DIR"]) / "model.joblib")
+    _router = {}
+
+    def get_router():
+        """Load the Bengaluru road network once, on first use (takes a few seconds)."""
+        if "r" not in _router:
+            path = Path(app.config["ROADS_PATH"])
+            if not path.exists():
+                return None
+            from routing.router import Router
+            _router["r"] = Router(path)
+        return _router["r"]
+
+    def hotspot_ratios(travel_date: date, hours, rain_mm: float) -> tuple[dict, dict]:
+        """ML-predicted speed ratio (and level) at each Bengaluru hotspot for the given hours."""
+        weekend = int(travel_date.weekday() >= 5 or is_holiday(travel_date))
+        volumes = db.typical_volumes("Bengaluru", weekend)
+        locs = [l["location_id"] for l in LOCATIONS if l["city"] == "Bengaluru"]
+        keys = [(h, loc) for h in hours for loc in locs if (loc, h) in volumes]
+        if not keys:
+            return {}, {}
+        proba = predictor.predict_proba([predictor.feature_row(loc, travel_date, h, volumes[(loc, h)], rain_mm) for h, loc in keys])
+        from routing.router import LEVEL_RATIO
+        ratios, levels = {}, {}
+        for (h, loc), p in zip(keys, proba):
+            ratios.setdefault(h, {})[loc] = float(np.dot(p, LEVEL_RATIO))
+            levels.setdefault(h, {})[loc] = CONGESTION_LEVELS[int(np.argmax(p))]
+        return ratios, levels
 
     def load_metrics() -> dict | None:
         path = Path(app.config["MODEL_DIR"]) / "metrics.json"
@@ -79,6 +110,14 @@ def create_app(config: dict | None = None) -> Flask:
     @app.route("/reports")
     def reports_page():
         return render_template("reports.html")
+
+    @app.route("/route")
+    def route_page():
+        router = get_router()
+        return render_template("route.html", today=date.today().isoformat(), now_hour=datetime.now().hour,
+                               roads_ready=router is not None,
+                               bounds=router.bounds if router else None,
+                               road_stats={"nodes": router.n_nodes, "edges": router.n_edges} if router else None)
 
     @app.route("/about")
     def about_page():
@@ -179,6 +218,47 @@ def create_app(config: dict | None = None) -> Flask:
     @app.route("/api/history", methods=["DELETE"])
     def api_clear_history():
         return jsonify({"deleted": db.clear_predictions()})
+
+    @app.route("/api/route/places")
+    def api_route_places():
+        q = request.args.get("q", "")
+        router = get_router()
+        roads = [{**r, "kind": "road"} for r in router.search_roads(q)] if router and q else []
+        return jsonify(search_landmarks(q) + roads)
+
+    @app.route("/api/route", methods=["POST"])
+    def api_route():
+        router = get_router()
+        if router is None:
+            return jsonify({"error": "Road network file is missing. Run: python -m routing.build_graph"}), 503
+        payload = request.get_json(silent=True) or {}
+        try:
+            orig = (float(payload["from"]["lat"]), float(payload["from"]["lon"]))
+            dest = (float(payload["to"]["lat"]), float(payload["to"]["lon"]))
+            travel_date = date.fromisoformat(str(payload.get("travel_date", "")))
+            hour = int(payload.get("hour", -1))
+            rain = float(payload.get("rain_mm", 0) or 0)
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "Please choose a start, a destination, a date and an hour."}), 400
+        if not 0 <= hour <= 23 or not 0 <= rain <= 200:
+            return jsonify({"error": "Hour must be 0-23 and rainfall 0-200 mm."}), 400
+        (s_lat, s_lon), (e_lat, e_lon) = router.bounds
+        for lat, lon in (orig, dest):
+            if not (s_lat - 0.01 <= lat <= e_lat + 0.01 and s_lon - 0.01 <= lon <= e_lon + 0.01):
+                return jsonify({"error": "Both points must be inside the Bengaluru map area."}), 400
+
+        weekend = travel_date.weekday() >= 5 or is_holiday(travel_date)
+        ratios, levels = hotspot_ratios(travel_date, range(24), rain)
+        try:
+            result = router.route(orig, dest, hour, weekend, rain, ratios.get(hour))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        for key in ("fastest", "shortest"):
+            result[key]["minutes_by_hour"] = router.minutes_by_hour(result.pop(f"{key}_edges"), weekend, rain, ratios)
+            result[key]["hotspots"] = [{"name": LOCATION_BY_ID[h]["name"], "level": levels.get(hour, {}).get(h)}
+                                       for h in result[key]["hotspots"]]
+        result.update({"travel_date": travel_date.isoformat(), "hour": hour, "weekend": weekend, "rain_mm": rain})
+        return jsonify(result)
 
     @app.route("/api/models")
     def api_models():

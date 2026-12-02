@@ -28,16 +28,23 @@ class CongestionPredictor:
         self.model_name = bundle["model_name"]
         self.features = bundle["features"]
 
+    @staticmethod
+    def feature_row(location_id: str, travel_date: date, hour: int, vehicle_count: int, rain_mm: float = 0.0) -> dict:
+        dow = travel_date.weekday()
+        return {
+            "city": LOCATION_BY_ID[location_id]["city"], "location_id": location_id, "hour": hour,
+            "day_of_week": dow, "month": travel_date.month, "is_weekend": int(dow >= 5),
+            "is_holiday": int(is_holiday(travel_date)), "rain_mm": float(rain_mm), "vehicle_count": int(vehicle_count),
+        }
+
+    def predict_proba(self, rows: list[dict]) -> np.ndarray:
+        """Class probabilities (columns in CONGESTION_LEVELS order) for many feature rows at once."""
+        return self.model.predict_proba(pd.DataFrame(rows)[self.features])
+
     def predict(self, location_id: str, travel_date: date, hour: int, vehicle_count: int, rain_mm: float = 0.0) -> dict:
         loc = LOCATION_BY_ID[location_id]
-        dow = travel_date.weekday()
         holiday = is_holiday(travel_date)
-        row = pd.DataFrame([{
-            "city": loc["city"], "location_id": location_id, "hour": hour, "day_of_week": dow,
-            "month": travel_date.month, "is_weekend": int(dow >= 5), "is_holiday": int(holiday),
-            "rain_mm": float(rain_mm), "vehicle_count": int(vehicle_count),
-        }])[self.features]
-        proba = self.model.predict_proba(row)[0]
+        proba = self.predict_proba([self.feature_row(location_id, travel_date, hour, vehicle_count, rain_mm)])[0]
         idx = int(np.argmax(proba))
         level = CONGESTION_LEVELS[idx]
         return {
