@@ -8,9 +8,9 @@ A 100% software-only Flask web application that predicts traffic congestion (Low
 
 | Module | Where |
 |---|---|
-| Dashboard: KPIs, hourly volume by city, congestion distribution, city comparison, hotspots | `/` |
+| Dashboard: KPIs, hourly volume by city, congestion distribution, city comparison, hotspots | `/dashboard` |
 | Congestion prediction by corridor, date, hour, vehicle volume and rainfall, with class probabilities and advice | `/predict` |
-| **Route planner (Bengaluru):** any start → any destination on every drivable road, **fastest vs shortest** route, best time to leave | `/route` |
+| **Route planner (Bengaluru):** any start → any destination on every drivable road, **fastest vs shortest** route, best time to leave | `/` (home page) |
 | Location-wise ranking, day × hour peak heatmap, weekday vs weekend, monthly trend | `/analysis` |
 | Weather impact: rainfall band vs speed and congestion | `/analysis` |
 | Historical prediction records: filter, delete, export | `/history` |
@@ -44,7 +44,7 @@ A 100% software-only Flask web application that predicts traffic congestion (Low
    ```
    **The first start takes about 30–60 seconds.** In that time the app generates the dataset (≈197k hourly rows), trains the three models and fills `traffic.db`. Later starts are instant.
 
-6. Open **http://127.0.0.1:5000**.
+6. Open **http://127.0.0.1:5000**. The route planner opens first. The first time, it downloads the Bengaluru road map (5–10 minutes, progress bar shown).
 
 On macOS/Linux, use `python3 -m venv venv` and `source venv/bin/activate` instead.
 
@@ -75,20 +75,22 @@ ml/
   artifacts/         model.joblib + metrics.json (generated)
 templates/           Jinja2 pages (Tailwind CSS)
 static/              CSS, JavaScript, bundled Chart.js, SVG illustrations
-tests/               Pytest suite (26 tests) + synthetic road grid for routing tests
+tests/               Pytest suite (27 tests) + synthetic road grid for routing tests
 docs/                Database schema, dataset, testing and report-outline documents
 ```
 
 ## Route planner: fastest vs shortest
 
-`/route` finds routes between **any two points in Bengaluru**: search a landmark, a road name, or an address, or click on the map. It uses the full OpenStreetMap drivable road network for Bengaluru, including Electronic City, Whitefield, Yelahanka and the airport. That network is shipped as `data/roads/bengaluru_roads.npz`, so no download is needed.
+The home page (`/`) finds routes between **any two points in Bengaluru**: search a landmark, a road name, or an address, or click on the map. It uses every drivable road in Bengaluru from OpenStreetMap, including Electronic City, Whitefield, Yelahanka and the airport.
+
+**First time only:** when you open the app, it downloads the Bengaluru road map by itself (about 5–10 minutes, needs internet) and shows a progress bar. The map is saved to `data/roads/bengaluru_roads.npz` and reused after that.
 
 - **Shortest route** = least distance (Dijkstra on road length).
 - **Fastest route** = least *estimated travel time at your departure hour* (Dijkstra on time). Each road's speed comes from its class (main road vs side street), the hour's congestion level, and rainfall. Around the five monitored hotspots (Silk Board, ORR Marathahalli, Hebbal, KR Puram, Hosur Road), the trained ML model's prediction sets the speed on the main roads.
 - A chart shows how long the trip takes for every departure hour, so you can see the best time to leave.
 - Travel times are **estimates, not live traffic**. Map tiles and address search need internet. Landmark and road-name search works offline.
 
-To refresh the road map from OpenStreetMap: `pip install osmnx` then `python -m routing.build_graph`.
+To rebuild the road map by hand (for example to refresh it), delete that file and run `python -m routing.build_graph`.
 
 ## How the ML works (short version)
 

@@ -11,11 +11,15 @@
   </div>
 
 {% if not roads_ready %}
-  <div class="panel p-6 mt-6 text-sm text-slate-300">
-    <h2 class="font-semibold text-lg">Road network not found</h2>
-    <p class="mt-2">The file <code>data/roads/bengaluru_roads.npz</code> is missing. Build it once (needs internet, takes a few minutes):</p>
-    <pre class="bg-slate-900 rounded-lg p-3 mt-3 text-cyan-200">pip install osmnx
-python -m routing.build_graph</pre>
+  <div class="panel p-6 md:p-8 mt-6 max-w-3xl" id="build-panel">
+    <p class="eyebrow">One-time setup</p>
+    <h2 class="font-semibold text-xl mt-1">Downloading the Bengaluru road map</h2>
+    <p class="text-sm text-slate-300 mt-2">The route planner needs every drivable road in Bengaluru from OpenStreetMap. This happens <b>once</b> and takes about 5–10 minutes, depending on your internet. Keep this tab and the app running; the page opens the planner by itself when the map is ready.</p>
+    <div class="prob-track h-3 mt-6"><div id="build-bar" class="prob-fill" style="width:2%;background:#67e8f9"></div></div>
+    <p id="build-msg" class="text-sm text-slate-400 mt-3">Starting ...</p>
+    <p id="build-err" class="text-sm text-rose-300 mt-3 hidden"></p>
+    <button id="build-retry" class="btn btn-primary mt-4 hidden">Try again</button>
+    <p class="text-xs text-slate-500 mt-6">Or build it from a terminal instead: <code>python -m routing.build_graph</code></p>
   </div>
 {% else %}
   <div class="grid lg:grid-cols-[380px_1fr] gap-5 mt-6">
@@ -69,6 +73,26 @@ python -m routing.build_graph</pre>
 {% endblock %}
 
 {% block scripts %}
+{% if not roads_ready %}
+<script>
+async function pollBuild(start) {
+  try {
+    const st = await fetchJSON("/api/route/build", { method: start ? "POST" : "GET" });
+    if (st.ready) { location.reload(); return; }
+    document.getElementById("build-bar").style.width = `${Math.max(2, st.done / st.total * 100)}%`;
+    document.getElementById("build-msg").textContent = st.message || "Working ...";
+    const err = document.getElementById("build-err"), retry = document.getElementById("build-retry");
+    if (st.error && !st.running) {
+      err.textContent = st.error; err.classList.remove("hidden"); retry.classList.remove("hidden"); return;
+    }
+    err.classList.add("hidden"); retry.classList.add("hidden");
+  } catch (e) { document.getElementById("build-msg").textContent = "Waiting for the app ... (" + e.message + ")"; }
+  setTimeout(() => pollBuild(false), 2000);
+}
+document.getElementById("build-retry").addEventListener("click", () => pollBuild(true));
+pollBuild(false);
+</script>
+{% endif %}
 {% if roads_ready %}
 <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
 <script>

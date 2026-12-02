@@ -2,8 +2,8 @@
 
     python -m routing.build_graph            # writes data/roads/bengaluru_roads.npz
 
-You only need this to refresh the map: the ready-made file is already in the repository.
-Requires `pip install osmnx` and an internet connection (it calls the Overpass API).
+The web app runs this automatically the first time you open the Route planner (needs internet,
+about 5-10 minutes). You can also run it by hand to refresh the map.
 
 Road data (c) OpenStreetMap contributors, available under the Open Database License (ODbL).
 
@@ -87,42 +87,55 @@ def save_arrays(arrays: dict, out: Path) -> None:
     np.savez_compressed(out, **arrays)
 
 
+def build_road_network(out: Path = DEFAULT_OUT, tiles: int = 5, log=print) -> Path:
+    """Download all tiles (with retries), merge, simplify and save. `log(message, done, total)` reports progress."""
+    import networkx as nx
+    import osmnx as ox  # imported here so the rest of the app does not need osmnx
+
+    ox.settings.requests_timeout = 300
+    ox.settings.use_cache = True          # finished tiles are cached, so a re-run resumes quickly
+    ox.settings.http_user_agent = "TrafficSense-India-student-project (osmnx)"
+    boxes = _tiles(tiles)
+    total = len(boxes) + 1
+    log(f"Downloading Bengaluru roads from OpenStreetMap in {len(boxes)} tiles ...", 0, total)
+    graphs = []
+    for k, bbox in enumerate(boxes, 1):
+        for attempt in range(1, 6):
+            try:
+                g = ox.graph_from_bbox(bbox, network_type="drive", simplify=False, retain_all=True, truncate_by_edge=True)
+                graphs.append(g)
+                log(f"Tile {k}/{len(boxes)} downloaded ({g.number_of_nodes():,} road points)", k, total)
+                break
+            except Exception as exc:  # network hiccups or an empty tile
+                if "no data" in str(exc).lower() or type(exc).__name__ == "InsufficientResponseError":
+                    log(f"Tile {k}/{len(boxes)} has no roads, skipped", k, total)
+                    break
+                wait = 15 * attempt
+                log(f"Tile {k}/{len(boxes)} failed ({type(exc).__name__}); retry {attempt}/5 in {wait}s", k - 1, total)
+                time.sleep(wait)
+        else:
+            raise RuntimeError("Could not download the road map. Check your internet connection and try again.")
+
+    log("Joining tiles and building the road graph (1-3 minutes) ...", len(boxes), total)
+    G = nx.compose_all(graphs)
+    G = ox.simplify_graph(G)
+    G = ox.truncate.largest_component(G, strongly=True)  # every node can reach every other node
+    arrays = graph_to_arrays(G)
+    out = Path(out)
+    tmp = out.with_name(out.stem + ".partial.npz")
+    save_arrays(arrays, tmp)
+    tmp.replace(out)  # only a complete file ever appears at the final path
+    log(f"Done: {len(arrays['node_lat']):,} intersections, {len(arrays['edge_u']):,} road segments "
+        f"({out.stat().st_size / 1e6:.1f} MB)", total, total)
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--tiles", type=int, default=5, help="Split the area into N x N tiles (smaller requests)")
     args = parser.parse_args()
-
-    import networkx as nx
-    import osmnx as ox  # imported here so the web app does not need osmnx installed
-
-    ox.settings.requests_timeout = 300
-    ox.settings.use_cache = True          # finished tiles are cached, so a re-run resumes quickly
-    ox.settings.http_user_agent = "TrafficSense-India-student-project (osmnx)"
-    tiles = _tiles(args.tiles)
-    print(f"Downloading Bengaluru drivable roads from OpenStreetMap in {len(tiles)} tiles ...")
-    graphs = []
-    for k, bbox in enumerate(tiles, 1):
-        for attempt in range(1, 6):
-            try:
-                g = ox.graph_from_bbox(bbox, network_type="drive", simplify=False, retain_all=True, truncate_by_edge=True)
-                graphs.append(g)
-                print(f"  tile {k}/{len(tiles)}: {g.number_of_nodes():,} nodes")
-                break
-            except Exception as exc:  # network hiccups: wait and retry the same tile
-                wait = 20 * attempt
-                print(f"  tile {k}/{len(tiles)} failed ({type(exc).__name__}); retry {attempt}/5 in {wait}s")
-                time.sleep(wait)
-        else:
-            raise SystemExit("Could not download all tiles. Check your internet connection and run again.")
-
-    G = nx.compose_all(graphs)
-    G = ox.simplify_graph(G)
-    G = ox.truncation.largest_component(G, strongly=True)  # every node can reach every other node
-    print(f"  {G.number_of_nodes():,} intersections, {G.number_of_edges():,} road segments")
-    arrays = graph_to_arrays(G)
-    save_arrays(arrays, Path(args.out))
-    print(f"Saved {args.out} ({Path(args.out).stat().st_size / 1e6:.1f} MB)")
+    build_road_network(Path(args.out), args.tiles, log=lambda msg, *_: print(msg, flush=True))
 
 
 if __name__ == "__main__":

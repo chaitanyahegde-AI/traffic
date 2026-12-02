@@ -49,6 +49,29 @@ def create_app(config: dict | None = None) -> Flask:
             _router["r"] = Router(path)
         return _router["r"]
 
+    # ---- one-time road-map download (runs in a background thread on first visit) ----
+    build_state = {"running": False, "done": 0, "total": 1, "message": "", "error": None}
+
+    def start_road_build():
+        if build_state["running"] or Path(app.config["ROADS_PATH"]).exists():
+            return
+        import threading
+
+        def run():
+            try:
+                from routing.build_graph import build_road_network
+                build_road_network(Path(app.config["ROADS_PATH"]),
+                                   log=lambda msg, done, total: build_state.update(message=msg, done=done, total=total))
+            except ImportError:
+                build_state["error"] = "The osmnx package is missing. Run: pip install -r requirements.txt, then restart the app."
+            except Exception as exc:  # shown on the page so the user knows what happened
+                build_state["error"] = str(exc)
+            finally:
+                build_state["running"] = False
+
+        build_state.update(running=True, error=None, done=0, total=1, message="Starting download ...")
+        threading.Thread(target=run, daemon=True).start()
+
     def hotspot_ratios(travel_date: date, hours, rain_mm: float) -> tuple[dict, dict]:
         """ML-predicted speed ratio (and level) at each Bengaluru hotspot for the given hours."""
         weekend = int(travel_date.weekday() >= 5 or is_holiday(travel_date))
@@ -87,7 +110,7 @@ def create_app(config: dict | None = None) -> Flask:
                 "active": request.endpoint}
 
     # ------------------------------------------------------------------ pages
-    @app.route("/")
+    @app.route("/dashboard")
     def dashboard():
         return render_template("dashboard.html")
 
@@ -111,9 +134,11 @@ def create_app(config: dict | None = None) -> Flask:
     def reports_page():
         return render_template("reports.html")
 
-    @app.route("/route")
+    @app.route("/")
     def route_page():
         router = get_router()
+        if router is None:
+            start_road_build()
         return render_template("route.html", today=date.today().isoformat(), now_hour=datetime.now().hour,
                                roads_ready=router is not None,
                                bounds=router.bounds if router else None,
@@ -218,6 +243,12 @@ def create_app(config: dict | None = None) -> Flask:
     @app.route("/api/history", methods=["DELETE"])
     def api_clear_history():
         return jsonify({"deleted": db.clear_predictions()})
+
+    @app.route("/api/route/build", methods=["GET", "POST"])
+    def api_route_build():
+        if request.method == "POST":
+            start_road_build()
+        return jsonify({**build_state, "ready": Path(app.config["ROADS_PATH"]).exists()})
 
     @app.route("/api/route/places")
     def api_route_places():

@@ -78,7 +78,7 @@ def test_prepare_dataframe_accepts_real_style_csv():
 
 
 # ----------------------------------------------------------------------- web
-@pytest.mark.parametrize("url", ["/", "/predict", "/route", "/analysis", "/history", "/models", "/reports", "/about"])
+@pytest.mark.parametrize("url", ["/", "/dashboard", "/predict", "/analysis", "/history", "/models", "/reports", "/about"])
 def test_pages_render(client, url):
     assert client.get(url).status_code == 200
 
@@ -179,3 +179,8 @@ def test_place_search(client):
     assert any(p["name"] == "Silk Board Junction" for p in places)
     roads = client.get("/api/route/places?q=Main Road 1").get_json()
     assert any(p["kind"] == "road" for p in roads)
+
+
+def test_road_build_status(client):
+    st = client.get("/api/route/build").get_json()
+    assert st["ready"] is True and st["running"] is False

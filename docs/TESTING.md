@@ -6,7 +6,7 @@
 python -m pytest -q
 ```
 
-The 26 tests build a small 60-day dataset in a temporary folder, so your real `traffic.db` and model are untouched. They take about 5 seconds.
+The 27 tests build a small 60-day dataset in a temporary folder, so your real `traffic.db` and model are untouched. They take about 5 seconds.
 
 | Area | What is checked |
 |---|---|
@@ -15,7 +15,7 @@ The 26 tests build a small 60-day dataset in a temporary folder, so your real `t
 | Holidays | Republic Day / Diwali detected, ordinary days not |
 | Leakage | train ends before validation starts, validation ends before test starts |
 | Real CSV | `prepare_dataframe` derives labels and rejects missing columns |
-| Pages | all 7 pages return HTTP 200 |
+| Pages | all 8 pages return HTTP 200 |
 | API | dashboard/analysis JSON shape, unknown city → 400 |
 | Prediction | valid request → level + probabilities summing to 1, saved to history, deletable |
 | Validation | bad location / date / hour / vehicles / rain → HTTP 400 with message |
@@ -27,7 +27,8 @@ The 26 tests build a small 60-day dataset in a temporary folder, so your real `t
 
 | # | Steps | Expected |
 |---|---|---|
-| 1 | Open `/` | KPIs, 3 charts and hotspot list load; amber synthetic-data banner visible |
+| 0 | First run: open `/` | Road-map download progress bar; planner opens by itself when done |
+| 1 | Open `/dashboard` | KPIs, 3 charts and hotspot list load; amber synthetic-data banner visible |
 | 2 | Click **Mumbai** chip | KPIs show 5 corridors; hourly chart shows only Mumbai |
 | 3 | `/predict` → Bengaluru, Silk Board, today, 18:00, keep typical volume → Predict | Result is High/Severe with Namma Metro advice |
 | 4 | Same, but hour 03:00 | Result is Low |
@@ -40,7 +41,7 @@ The 26 tests build a small 60-day dataset in a temporary folder, so your real `t
 | 11 | `/reports` → each download | PDF opens with 5 sections; CSVs open in Excel |
 | 12 | Resize browser to phone width | No horizontal page scroll; nav scrolls sideways |
 | 13 | `python setup_data.py --rebuild` | Completes and app still works |
-| 14 | `/route` → Start "Majestic", Destination "Whitefield", leave 18:00 → Find | Two routes drawn; fastest is coloured by congestion; cards show time and distance |
+| 14 | `/` → Start "Majestic", Destination "Whitefield", leave 18:00 → Find | Two routes drawn; fastest is coloured by congestion; cards show time and distance |
 | 15 | Same trip at 03:00 | Travel time much lower; "best time to leave" chart dips at night |
 | 16 | Click the map twice / drag a pin | Start and destination set; route recalculates |
 | 17 | Search "100 Feet" | Road-name suggestions appear (offline); address results also appear when online |
