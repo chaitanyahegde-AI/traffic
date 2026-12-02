@@ -1,70 +1,232 @@
-from flask import Flask, render_template, request, jsonify
+"""TrafficSense India - Flask web application.
+
+Run:  python app.py   then open http://127.0.0.1:5000
+On first start the app generates the dataset, trains the models and fills the SQLite
+database automatically (about 30-60 seconds). See README.md.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime
 from pathlib import Path
-import sqlite3
-import pandas as pd
-import numpy as np
-from datetime import datetime
-from ml.predictor import predict_congestion
 
-app = Flask(__name__)
-BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "traffic.db"
+from flask import Flask, Response, abort, jsonify, render_template, request
 
-def init_db():
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS predictions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                location TEXT NOT NULL,
-                hour INTEGER NOT NULL,
-                day_of_week INTEGER NOT NULL,
-                vehicle_count REAL NOT NULL,
-                predicted_level TEXT NOT NULL,
-                predicted_at TEXT NOT NULL
-            )
-        """)
+from database import Database
+from ml.locations import CITIES, CONGESTION_LEVELS, LOCATION_BY_ID, LOCATIONS
+from ml.predictor import CongestionPredictor
+from reports import build_pdf, to_csv
+from setup_data import dataset_info, default_paths, ensure_ready
 
-# Create the table at import time so both `python app.py` and `flask run` work.
-init_db()
+PREDICTION_CSV_COLUMNS = ["id", "created_at", "city", "location_name", "travel_date", "hour", "day_of_week",
+                          "vehicle_count", "rain_mm", "predicted_level", "confidence", "congestion_index", "model_name"]
+LOCATION_CSV_COLUMNS = ["location_name", "city", "road_type", "avg_speed", "avg_vehicles", "pct_congested",
+                        "pct_severe", "worst_hour", "worst_hour_speed"]
 
-@app.route("/")
-def dashboard():
-    return render_template("index.html")
 
-@app.route("/predict", methods=["POST"])
-def predict():
-    payload = request.get_json(silent=True) or request.form
-    try:
-        location = str(payload.get("location", "Central Avenue")).strip() or "Central Avenue"
-        hour = int(payload.get("hour", datetime.now().hour))
-        day = int(payload.get("day_of_week", datetime.now().weekday()))
-        vehicles = float(payload.get("vehicle_count", 500))
-        if not 0 <= hour <= 23 or not 0 <= day <= 6 or vehicles < 0:
-            raise ValueError("Please enter valid hour, weekday and vehicle count.")
-        result = predict_congestion(hour, day, vehicles)
-        with sqlite3.connect(DB_PATH) as conn:
-            conn.execute(
-                "INSERT INTO predictions(location,hour,day_of_week,vehicle_count,predicted_level,predicted_at) VALUES(?,?,?,?,?,?)",
-                (location, hour, day, vehicles, result["level"], datetime.now().isoformat(timespec="seconds"))
-            )
-        return jsonify({"location": location, **result})
-    except (TypeError, ValueError) as exc:
-        return jsonify({"error": str(exc)}), 400
+def create_app(config: dict | None = None) -> Flask:
+    app = Flask(__name__)
+    app.json.sort_keys = False  # keep Low -> Severe ordering in JSON responses
+    app.config.update(default_paths())
+    app.config.update(config or {})
 
-@app.route("/api/history")
-def history():
-    with sqlite3.connect(DB_PATH) as conn:
-        rows = conn.execute(
-            "SELECT location,hour,vehicle_count,predicted_level,predicted_at FROM predictions ORDER BY id DESC LIMIT 12"
-        ).fetchall()
-    return jsonify([
-        {"location": r[0], "hour": r[1], "vehicle_count": r[2], "level": r[3], "predicted_at": r[4]}
-        for r in rows
-    ])
+    ensure_ready(app.config, synthetic_kwargs=app.config.get("SYNTHETIC_KWARGS"), fast=app.config.get("FAST_TRAINING", False))
+    db = Database(app.config["DB_PATH"])
+    predictor = CongestionPredictor(Path(app.config["MODEL_DIR"]) / "model.joblib")
 
-@app.route("/health")
-def health():
-    return jsonify({"status": "ok", "app": "Traffic Prediction Starter"})
+    def load_metrics() -> dict | None:
+        path = Path(app.config["MODEL_DIR"]) / "metrics.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def city_arg() -> str | None:
+        city = request.args.get("city") or None
+        if city and city not in CITIES:
+            abort(400, f"Unknown city: {city}")
+        return city
+
+    def location_arg() -> str | None:
+        loc = request.args.get("location") or None
+        if loc and loc not in LOCATION_BY_ID:
+            abort(400, f"Unknown location: {loc}")
+        return loc
+
+    @app.context_processor
+    def inject_globals():
+        return {"cities": CITIES, "levels": CONGESTION_LEVELS, "dataset": dataset_info(app.config),
+                "active": request.endpoint}
+
+    # ------------------------------------------------------------------ pages
+    @app.route("/")
+    def dashboard():
+        return render_template("dashboard.html")
+
+    @app.route("/predict", methods=["GET"])
+    def predict_page():
+        return render_template("predict.html", today=date.today().isoformat(), model_name=predictor.model_name)
+
+    @app.route("/analysis")
+    def analysis_page():
+        return render_template("analysis.html")
+
+    @app.route("/history")
+    def history_page():
+        return render_template("history.html")
+
+    @app.route("/models")
+    def models_page():
+        return render_template("models.html", metrics=load_metrics())
+
+    @app.route("/reports")
+    def reports_page():
+        return render_template("reports.html")
+
+    @app.route("/about")
+    def about_page():
+        return render_template("about.html", locations=LOCATIONS)
+
+    # -------------------------------------------------------------------- API
+    @app.route("/api/locations")
+    def api_locations():
+        return jsonify({"cities": {k: v["label"] for k, v in CITIES.items()}, "locations": LOCATIONS})
+
+    @app.route("/api/dashboard")
+    def api_dashboard():
+        city = city_arg()
+        return jsonify({
+            "kpis": db.kpis(city),
+            "hourly": db.hourly_profile(city),
+            "levels": db.level_distribution(city),
+            "cities": db.city_comparison(),
+            "top_locations": db.location_summary(city)[:6],
+        })
+
+    @app.route("/api/analysis")
+    def api_analysis():
+        city, loc = city_arg(), location_arg()
+        return jsonify({
+            "locations": db.location_summary(city),
+            "heatmap": db.heatmap(city, loc),
+            "hourly": db.hourly_profile(city, loc),
+            "monthly": db.monthly_trend(city, loc),
+            "rain": db.rain_impact(city, loc),
+        })
+
+    @app.route("/api/predict", methods=["POST"])
+    def api_predict():
+        payload = request.get_json(silent=True) or request.form
+
+        def parse(field, cast, message):
+            try:
+                return cast(str(payload.get(field, "")).strip())
+            except (TypeError, ValueError):
+                raise ValueError(message) from None
+
+        try:
+            location_id = str(payload.get("location_id", "")).strip()
+            if location_id not in LOCATION_BY_ID:
+                raise ValueError("Please choose a valid location.")
+            travel_date = parse("travel_date", date.fromisoformat, "Please enter a valid travel date (YYYY-MM-DD).")
+            hour = parse("hour", int, "Please choose an hour between 0 and 23.")
+            vehicles = parse("vehicle_count", lambda v: int(float(v)), "Please enter the number of vehicles per hour.")
+            rain = parse("rain_mm", lambda v: float(v or 0), "Rainfall must be a number (mm/hour).")
+            if not 0 <= hour <= 23:
+                raise ValueError("Hour must be between 0 and 23.")
+            if not 0 <= vehicles <= 25000:
+                raise ValueError("Vehicle count must be between 0 and 25,000 per hour.")
+            if not 0 <= rain <= 200:
+                raise ValueError("Rainfall must be between 0 and 200 mm/hour.")
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        loc = LOCATION_BY_ID[location_id]
+        result = predictor.predict(location_id, travel_date, hour, vehicles, rain)
+        pred_id = db.add_prediction({
+            "created_at": datetime.now().isoformat(timespec="seconds"), "city": loc["city"],
+            "location_id": location_id, "location_name": loc["name"], "travel_date": travel_date.isoformat(),
+            "hour": hour, "day_of_week": travel_date.weekday(), "vehicle_count": vehicles, "rain_mm": rain,
+            "predicted_level": result["level"], "confidence": result["confidence"],
+            "congestion_index": result["congestion_index"], "model_name": result["model_name"],
+        })
+        typical = db.typical_slot(location_id, hour, int(travel_date.weekday() >= 5))
+        return jsonify({"id": pred_id, "location": loc, "travel_date": travel_date.isoformat(), "hour": hour,
+                        "typical": typical, **result})
+
+    @app.route("/api/typical")
+    def api_typical():
+        loc = location_arg()
+        if not loc:
+            abort(400, "location is required")
+        hour = request.args.get("hour", type=int)
+        if hour is None or not 0 <= hour <= 23:
+            abort(400, "hour must be 0-23")
+        weekend = 1 if request.args.get("weekend") in ("1", "true") else 0
+        return jsonify(db.typical_slot(loc, hour, weekend) or {})
+
+    @app.route("/api/history")
+    def api_history():
+        level = request.args.get("level") or None
+        if level and level not in CONGESTION_LEVELS:
+            abort(400, "Unknown level")
+        limit = request.args.get("limit", 200, type=int)
+        return jsonify(db.list_predictions(city_arg(), level, limit))
+
+    @app.route("/api/history/<int:pred_id>", methods=["DELETE"])
+    def api_delete_prediction(pred_id: int):
+        if not db.delete_prediction(pred_id):
+            return jsonify({"error": "Not found"}), 404
+        return jsonify({"deleted": pred_id})
+
+    @app.route("/api/history", methods=["DELETE"])
+    def api_clear_history():
+        return jsonify({"deleted": db.clear_predictions()})
+
+    @app.route("/api/models")
+    def api_models():
+        metrics = load_metrics()
+        return jsonify(metrics) if metrics else (jsonify({"error": "Model not trained"}), 404)
+
+    # ---------------------------------------------------------------- reports
+    def download(body, mimetype: str, filename: str) -> Response:
+        return Response(body, mimetype=mimetype, headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+    @app.route("/reports/predictions.csv")
+    def report_predictions_csv():
+        rows = db.list_predictions(city_arg(), None, limit=None)
+        return download(to_csv(rows, PREDICTION_CSV_COLUMNS), "text/csv", "prediction_history.csv")
+
+    @app.route("/reports/locations.csv")
+    def report_locations_csv():
+        return download(to_csv(db.location_summary(city_arg()), LOCATION_CSV_COLUMNS), "text/csv", "corridor_summary.csv")
+
+    @app.route("/reports/model_comparison.csv")
+    def report_models_csv():
+        metrics = load_metrics() or {"models": []}
+        rows = [{"model": m["name"], "split": split, **{k: m[split][k] for k in
+                 ("accuracy", "macro_precision", "macro_recall", "macro_f1", "weighted_f1")}}
+                for m in metrics["models"] for split in ("validation", "test")]
+        return download(to_csv(rows, ["model", "split", "accuracy", "macro_precision", "macro_recall", "macro_f1", "weighted_f1"]),
+                        "text/csv", "model_comparison.csv")
+
+    @app.route("/reports/report.pdf")
+    def report_pdf():
+        city = city_arg()
+        pdf = build_pdf(db.kpis(city), db.city_comparison(), db.location_summary(city), load_metrics(),
+                        db.list_predictions(city, None, limit=25), dataset_info(app.config))
+        return download(pdf, "application/pdf", f"traffic_report{'_' + city.lower() if city else ''}.pdf")
+
+    @app.route("/health")
+    def health():
+        return jsonify({"status": "ok", "app": "TrafficSense India", "model": predictor.model_name,
+                        "records": db.record_count()})
+
+    @app.errorhandler(400)
+    def bad_request(err):
+        if request.path.startswith(("/api/", "/reports/")):
+            return jsonify({"error": err.description}), 400
+        return err
+
+    return app
+
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    create_app().run(debug=True, use_reloader=False)

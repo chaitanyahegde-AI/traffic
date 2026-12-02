@@ -1,26 +1,36 @@
-# TrafficSense AI — Traffic Congestion Prediction Starter
+# TrafficSense India — AI-Based Traffic Congestion Prediction & Urban Traffic Analytics
 
-A 100% software-only Flask + Tailwind CSS starter for an academic AI traffic-congestion project.
+A 100% software-only Flask web application that predicts traffic congestion (Low / Moderate / High / Severe) and analyses peak-hour patterns for **15 major corridors in Bengaluru, Mumbai and Delhi**, such as Silk Board Junction, Outer Ring Road, the Western Express Highway, ITO and the DND Flyway.
 
-## Included
-- Responsive Tailwind CSS dashboard
-- Flask API for congestion predictions
-- SQLite prediction history
-- Illustrative baseline predictor so the app runs immediately
-- Scikit-learn Random Forest training script
-- Local SVG illustrations in `static/images/`
+> **Data notice.** The app ships with a **synthetic** dataset: the corridor names are real, the traffic numbers are simulated. Every page shows this. To use a real dataset, see [docs/DATASET.md](docs/DATASET.md).
+
+## Features
+
+| Module | Where |
+|---|---|
+| Dashboard: KPIs, hourly volume by city, congestion distribution, city comparison, hotspots | `/` |
+| Congestion prediction by corridor, date, hour, vehicle volume and rainfall, with class probabilities and advice | `/predict` |
+| Location-wise ranking, day × hour peak heatmap, weekday vs weekend, monthly trend | `/analysis` |
+| Weather impact: rainfall band vs speed and congestion | `/analysis` |
+| Historical prediction records: filter, delete, export | `/history` |
+| Model evaluation: baseline vs Random Forest vs XGBoost, chronological split, confusion matrices, feature importance | `/models` |
+| CSV and PDF reports | `/reports` |
+
+**Tech:** Python · Flask · SQLite · pandas · scikit-learn · XGBoost · ReportLab · Tailwind CSS (pre-compiled) · Chart.js (bundled). It needs no internet once the packages are installed.
 
 ## Run on Windows (VS Code)
-1. Install Python 3.10 or newer.
-2. Open this folder in VS Code.
+
+1. Install **Python 3.10 or newer** from python.org. Tick "Add Python to PATH" during install.
+2. Open this folder in VS Code, then open a terminal (**Terminal → New Terminal**).
 3. Create and activate a virtual environment:
 
    ```powershell
    py -m venv venv
-   .\\venv\\Scripts\\activate
+   .\venv\Scripts\activate
    ```
+   If PowerShell blocks the activate script, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then try again.
 
-4. Install dependencies:
+4. Install the dependencies:
 
    ```powershell
    pip install -r requirements.txt
@@ -31,33 +41,58 @@ A 100% software-only Flask + Tailwind CSS starter for an academic AI traffic-con
    ```powershell
    python app.py
    ```
+   **The first start takes about 30–60 seconds.** In that time the app generates the dataset (≈197k hourly rows), trains the three models and fills `traffic.db`. Later starts are instant.
 
-6. Open `http://127.0.0.1:5000`.
+6. Open **http://127.0.0.1:5000**.
 
-## Important: demo vs real ML
-The default predictor is a transparent rule-based placeholder, not a trained or validated AI model and not live traffic data. It exists so the UI and Flask workflow run immediately. For your final project:
-1. Obtain a legitimate labelled traffic dataset (for example, METR-LA / PEMS-BAY / Caltrans PeMS where licensing and access permit).
-2. Prepare a CSV with `hour`, `day_of_week`, `vehicle_count`, and `congestion_level`.
-3. Train a model:
+On macOS/Linux, use `python3 -m venv venv` and `source venv/bin/activate` instead.
 
-   ```powershell
-   python ml/train_model.py --csv data/traffic.csv
-   ```
+### Useful commands
 
-4. Update `ml/predictor.py` to load `ml/traffic_model.joblib` and use the trained model.
-5. Use chronological train/test splits for time-series evaluation; do not randomly mix future records into training.
-6. Report metrics such as MAE/RMSE for numeric traffic flow or accuracy, precision, recall and F1 for congestion classes.
+```powershell
+python setup_data.py --rebuild          # regenerate data, retrain models, reload the database
+python setup_data.py --csv my_data.csv  # use a REAL dataset (see docs/DATASET.md)
+python -m pytest -q                     # run the automated tests
+```
 
-## Dataset CSV example
-See `data/traffic_template.csv`. The rows in that file are illustrative placeholders only. Replace them with sourced data before reporting results.
+## Project structure
 
-## Tailwind note
-This starter uses the Tailwind CDN for quick setup. For a production deployment or final polished submission, install Tailwind locally and compile a static CSS file.
+```
+app.py               Flask routes (pages, JSON API, report downloads)
+database.py          SQLite schema + analytics SQL queries
+reports.py           CSV and PDF (ReportLab) report builders
+setup_data.py        Builds dataset -> model -> database (runs automatically on first start)
+ml/
+  locations.py       Cities, 15 corridors, holidays, congestion thresholds
+  dataset.py         Synthetic data generator, real-data preparation, chronological split
+  train_model.py     Baseline vs Random Forest vs XGBoost training and evaluation
+  predictor.py       Loads the deployed model and makes predictions
+  artifacts/         model.joblib + metrics.json (generated)
+templates/           Jinja2 pages (Tailwind CSS)
+static/              CSS, JavaScript, bundled Chart.js, SVG illustrations
+tests/test_app.py    Pytest suite (21 tests)
+docs/                Database schema, dataset, testing and report-outline documents
+```
 
-## Suggested next modules
-- User registration/login and role-based admin
-- Location-wise comparison charts (Plotly.js)
-- Forecasting for 1h/3h/6h/24h
-- Weather data integration (only if matched by timestamp and location)
-- PDF/CSV report export
-- SHAP feature-importance explanation
+## How the ML works (short version)
+
+- **Target:** congestion level from speed ÷ free-flow speed (≥0.75 Low, ≥0.50 Moderate, ≥0.30 High, otherwise Severe).
+- **Features:** city, corridor, hour, day of week, month, weekend flag, public-holiday flag, rainfall (mm), vehicles per hour.
+- **Split:** chronological, 70% train / 15% validation / 15% test. Nothing is shuffled, so every model is evaluated on a future period it never saw.
+- **Models:** historical-average baseline, Random Forest and XGBoost. The model with the best validation macro-F1 is deployed.
+- **Current results (synthetic data, test period Apr–Jun 2025):** baseline macro-F1 0.67, Random Forest 0.90, XGBoost 0.91. See `/models` for the full table and the limitations.
+
+## Documentation
+
+- [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md): tables, columns and indexes
+- [docs/DATASET.md](docs/DATASET.md): how the synthetic data is built, and how to plug in a real dataset
+- [docs/TESTING.md](docs/TESTING.md): automated and manual test steps
+- [docs/PROJECT_REPORT_OUTLINE.md](docs/PROJECT_REPORT_OUTLINE.md): chapter outline for the project report
+
+## Customising the styles
+
+`static/css/tailwind.css` is pre-built, so you do **not** need Node.js to run the project. If you add new Tailwind classes to the templates, rebuild it (requires Node.js):
+
+```powershell
+npx tailwindcss@3 -i static/src/input.css -o static/css/tailwind.css --minify
+```

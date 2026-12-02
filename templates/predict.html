@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Predict{% endblock %}
+{% block content %}
+<section class="max-w-7xl mx-auto px-4 sm:px-5 py-10 grid lg:grid-cols-[1.05fr_.95fr] gap-6">
+  <div class="panel p-6 md:p-8">
+    <div class="flex justify-between items-start gap-4">
+      <div><p class="eyebrow">Prediction workspace</p><h1 class="text-2xl font-bold mt-2">Predict congestion</h1>
+        <p class="text-slate-400 text-sm mt-2">Choose a corridor, date and time. The trained model estimates the congestion level.</p></div>
+      <span class="chip shrink-0" title="Deployed model">{{ model_name }}</span>
+    </div>
+    <form id="prediction-form" class="grid sm:grid-cols-2 gap-5 mt-8" novalidate>
+      <label class="field">City
+        <select name="city" id="city">{% for key, c in cities.items() %}<option value="{{ key }}">{{ c.label }}</option>{% endfor %}</select>
+      </label>
+      <label class="field">Corridor / location
+        <select name="location_id" id="location" required></select>
+      </label>
+      <label class="field">Travel date
+        <input type="date" name="travel_date" id="travel_date" value="{{ today }}" required>
+      </label>
+      <label class="field">Hour of day
+        <select name="hour" id="hour">{% for h in range(24) %}<option value="{{ h }}" {% if h == 18 %}selected{% endif %}>{{ "%02d"|format(h) }}:00 – {{ "%02d"|format((h + 1) % 24) }}:00</option>{% endfor %}</select>
+      </label>
+      <label class="field">Vehicles per hour
+        <input type="number" name="vehicle_count" id="vehicle_count" min="0" max="25000" step="1" required>
+        <span class="hint" id="typical-hint">Loading typical volume…</span>
+      </label>
+      <label class="field">Rainfall (mm/hour)
+        <input type="number" name="rain_mm" id="rain_mm" min="0" max="200" step="0.1" value="0">
+        <span class="hint">0 = dry · 2.5–7.6 moderate · 7.6+ heavy (monsoon)</span>
+      </label>
+      <button class="btn btn-primary sm:col-span-2 py-3" type="submit" id="submit-btn">Predict congestion</button>
+    </form>
+    <p id="error" class="text-rose-300 text-sm mt-4" role="alert"></p>
+  </div>
+
+  <div class="panel p-6 md:p-8 flex flex-col" aria-live="polite">
+    <p class="eyebrow">Prediction result</p><h2 class="text-2xl font-bold mt-2">Traffic outlook</h2>
+    <div id="result-empty" class="flex-1 grid place-items-center text-center text-slate-500 py-8">
+      <div><img src="{{ url_for('static', filename='images/05_route_traffic_visual.svg') }}" class="w-64 mx-auto rounded-xl opacity-80" alt="">
+        <p class="mt-4">Your prediction will appear here.</p></div>
+    </div>
+    <div id="result" class="hidden mt-6">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0"><div id="r-location" class="font-semibold truncate"></div><div id="r-when" class="text-slate-400 text-sm"></div></div>
+        <div id="r-level" class="text-right shrink-0"></div>
+      </div>
+      <div class="mt-5"><div class="flex justify-between text-xs text-slate-400"><span>Congestion index</span><span id="r-index"></span></div>
+        <div class="prob-track mt-1.5 h-3"><div id="r-index-bar" class="prob-fill" style="width:0"></div></div></div>
+      <div class="grid grid-cols-3 gap-3 mt-5">
+        <div class="kpi"><b id="r-conf">-</b><span>Confidence</span></div>
+        <div class="kpi"><b id="r-vc">-</b><span>Volume / capacity</span></div>
+        <div class="kpi"><b id="r-typical">-</b><span>Typical congested</span></div>
+      </div>
+      <h3 class="text-sm text-slate-400 mt-6 mb-2">Class probabilities</h3>
+      <div id="r-probs" class="space-y-2"></div>
+      <p id="r-advice" class="text-slate-200 mt-6 leading-relaxed"></p>
+      <p id="r-context" class="text-xs text-slate-500 mt-3"></p>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const form = document.getElementById("prediction-form");
+const els = id => document.getElementById(id);
+
+async function populateLocations() {
+  const { locations } = await getLocations();
+  const city = els("city").value;
+  els("location").innerHTML = locations.filter(l => l.city === city)
+    .map(l => `<option value="${l.location_id}">${escapeHtml(l.name)}</option>`).join("");
+  await updateTypical(true);
+}
+
+async function updateTypical(fill) {
+  const loc = els("location").value, hour = els("hour").value;
+  const value = els("travel_date").value;
+  const day = (value ? new Date(value + "T00:00") : new Date()).getDay();  // 0 = Sunday, local time
+  const weekend = day === 0 || day === 6 ? 1 : 0;
+  try {
+    const t = await fetchJSON(`/api/typical?location=${loc}&hour=${hour}&weekend=${weekend}`);
+    if (!t.n) { els("typical-hint").textContent = "No historical data for this slot."; return; }
+    els("typical-hint").innerHTML = `Typical for this slot: <b>${fmt(t.vehicles)}</b> veh/hr · ${t.speed} km/h · `
+      + `<button type="button" class="text-cyan-300 underline" id="use-typical">use typical</button>`;
+    els("use-typical").onclick = () => { els("vehicle_count").value = t.vehicles; };
+    if (fill || !els("vehicle_count").value) els("vehicle_count").value = t.vehicles;
+  } catch { els("typical-hint").textContent = ""; }
+}
+
+els("city").addEventListener("change", populateLocations);
+els("location").addEventListener("change", () => updateTypical(true));
+els("hour").addEventListener("change", () => updateTypical(true));
+els("travel_date").addEventListener("change", () => updateTypical(false));
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  els("error").textContent = "";
+  const btn = els("submit-btn"); btn.disabled = true; btn.textContent = "Predicting…";
+  try {
+    const payload = Object.fromEntries(new FormData(form).entries());
+    const r = await fetchJSON("/api/predict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    els("result-empty").classList.add("hidden"); els("result").classList.remove("hidden");
+    const d = new Date(r.travel_date + "T00:00");
+    els("r-location").textContent = `${r.location.name}, ${r.location.city}`;
+    els("r-when").textContent = `${d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short", year: "numeric" })} · ${hourLabel(r.hour)}${r.is_holiday ? " · public holiday" : ""}`;
+    els("r-level").innerHTML = `<div class="text-3xl font-bold" style="color:${LEVEL_COLORS[r.level]}">${r.level}</div><div class="text-xs text-slate-400">predicted level</div>`;
+    els("r-index").textContent = r.congestion_index.toFixed(2);
+    els("r-index-bar").style.width = `${r.congestion_index * 100}%`;
+    els("r-index-bar").style.background = LEVEL_COLORS[r.level];
+    els("r-conf").textContent = `${Math.round(r.confidence * 100)}%`;
+    els("r-vc").textContent = r.volume_capacity_ratio.toFixed(2);
+    els("r-typical").textContent = r.typical ? `${r.typical.pct_congested}%` : "-";
+    els("r-probs").innerHTML = Object.entries(r.probabilities).map(([lvl, p]) => `
+      <div class="prob-row"><span>${lvl}</span><div class="prob-track"><div class="prob-fill" style="width:${p * 100}%;background:${LEVEL_COLORS[lvl]}"></div></div><span class="text-right tabular-nums">${(p * 100).toFixed(0)}%</span></div>`).join("");
+    els("r-advice").textContent = r.advice;
+    els("r-context").textContent = `Model: ${r.model_name}. "Typical congested" = share of past hours in this slot (same corridor, hour, weekday/weekend) that were High or Severe. Saved to history as #${r.id}.`;
+  } catch (err) {
+    els("error").textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = "Predict congestion"; }
+});
+
+populateLocations();
+</script>
+{% endblock %}

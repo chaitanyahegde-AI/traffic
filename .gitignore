@@ -3,5 +3,10 @@ __pycache__/
 venv/
 .venv/
 .env
+.pytest_cache/
+node_modules/
+# Generated on first run by setup_data.py
 traffic.db
-ml/traffic_model.joblib
+data/traffic_india.csv
+data/traffic_india.meta.json
+ml/artifacts/

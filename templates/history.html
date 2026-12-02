@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block content %}
+<section class="max-w-7xl mx-auto px-4 sm:px-5 py-10">
+  <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+    <div><p class="eyebrow">Historical prediction records</p><h1 class="text-2xl sm:text-3xl font-bold mt-2">Prediction history</h1>
+      <p class="text-slate-400 text-sm mt-2">Every prediction made in the app is stored in the SQLite <code class="text-cyan-300">predictions</code> table.</p></div>
+    <div class="flex flex-wrap gap-3 items-center">
+      <div id="city-chips" class="flex flex-wrap gap-2"></div>
+      <select id="level" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm" aria-label="Filter by level">
+        <option value="">All levels</option>{% for l in levels %}<option>{{ l }}</option>{% endfor %}</select>
+    </div>
+  </div>
+  <div id="summary" class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-6"></div>
+  <div class="panel mt-5 overflow-hidden">
+    <div class="flex flex-wrap justify-between items-center gap-3 p-4 border-b border-white/5">
+      <span id="count" class="text-sm text-slate-400"></span>
+      <div class="flex gap-2"><a id="export" class="btn btn-ghost text-sm py-2" href="/reports/predictions.csv">Export CSV</a>
+        <button id="clear" class="btn btn-danger text-sm py-2">Clear all</button></div>
+    </div>
+    <div class="overflow-x-auto"><table class="data-table">
+      <thead><tr><th>#</th><th>Created</th><th>Corridor</th><th>Travel date</th><th>Hour</th><th class="num">Veh/hr</th><th class="num">Rain</th><th>Level</th><th class="num">Confidence</th><th></th></tr></thead>
+      <tbody id="rows"></tbody></table></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let city = "";
+const levelSel = document.getElementById("level");
+
+async function loadHistory() {
+  const rows = await fetchJSON(`/api/history?city=${city}&level=${levelSel.value}&limit=500`);
+  document.getElementById("export").href = `/reports/predictions.csv?city=${city}`;
+  document.getElementById("count").textContent = `${rows.length} record${rows.length === 1 ? "" : "s"}`;
+  const counts = Object.fromEntries(["Low", "Moderate", "High", "Severe"].map(l => [l, rows.filter(r => r.predicted_level === l).length]));
+  document.getElementById("summary").innerHTML = `<div class="kpi"><b>${rows.length}</b><span>Predictions</span></div>` +
+    Object.entries(counts).map(([l, n]) => `<div class="kpi"><b style="color:${LEVEL_COLORS[l]}">${n}</b><span>${l}</span></div>`).join("");
+  document.getElementById("rows").innerHTML = rows.length ? rows.map(r => `
+    <tr><td class="text-slate-500">${r.id}</td><td class="text-slate-400 whitespace-nowrap">${escapeHtml(r.created_at.replace("T", " ").slice(0, 16))}</td>
+      <td><div>${escapeHtml(r.location_name)}</div><div class="text-xs text-slate-500">${escapeHtml(r.city)}</div></td>
+      <td class="whitespace-nowrap">${escapeHtml(r.travel_date)} <span class="text-slate-500">${DAYS[r.day_of_week]}</span></td>
+      <td>${hourLabel(r.hour)}</td><td class="num">${fmt(r.vehicle_count)}</td><td class="num">${r.rain_mm}</td>
+      <td>${levelBadge(r.predicted_level)}</td><td class="num">${Math.round(r.confidence * 100)}%</td>
+      <td class="text-right"><button class="text-slate-500 hover:text-rose-300 text-xs" data-del="${r.id}" aria-label="Delete prediction ${r.id}">Delete</button></td></tr>`).join("")
+    : `<tr><td colspan="10" class="p-8 text-center text-slate-500">No predictions yet. <a class="text-cyan-300" href="/predict">Make one →</a></td></tr>`;
+}
+
+document.getElementById("rows").addEventListener("click", async e => {
+  const b = e.target.closest("[data-del]"); if (!b) return;
+  await fetchJSON(`/api/history/${b.dataset.del}`, { method: "DELETE" }); loadHistory();
+});
+document.getElementById("clear").addEventListener("click", async () => {
+  if (!confirm("Delete ALL prediction records?")) return;
+  await fetchJSON("/api/history", { method: "DELETE" }); loadHistory();
+});
+levelSel.addEventListener("change", loadHistory);
+cityChips(document.getElementById("city-chips"), c => { city = c; loadHistory(); });
+</script>
+{% endblock %}

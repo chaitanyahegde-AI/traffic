@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Model evaluation{% endblock %}
+{% block content %}
+<section class="max-w-7xl mx-auto px-4 sm:px-5 py-10">
+{% if not metrics %}
+  <div class="panel p-8 text-center text-slate-400">No trained model found. Run <code>python setup_data.py</code>.</div>
+{% else %}
+  {% set best = metrics.models | selectattr('name', 'equalto', metrics.selected_model) | first %}
+  <div class="grid lg:grid-cols-[1.3fr_.7fr] gap-6 items-center">
+    <div><p class="eyebrow">Model evaluation &amp; comparison</p>
+      <h1 class="text-2xl sm:text-3xl font-bold mt-2">Which model predicts congestion best?</h1>
+      <p class="text-slate-400 text-sm mt-3 max-w-2xl">Three approaches are trained on the same data and compared on a <b>future</b> period that none of them saw during training. The deployed model is <span class="text-cyan-300 font-semibold">{{ metrics.selected_model }}</span>, chosen by the highest validation macro-F1.</p>
+      <p class="text-xs text-slate-500 mt-2">Trained {{ metrics.trained_at.replace('T', ' ') }} · Features: {{ metrics.features | join(', ') }}</p></div>
+    <img src="{{ url_for('static', filename='images/03_analytics_dashboard.svg') }}" class="rounded-2xl border border-white/10 hidden lg:block" alt="">
+  </div>
+
+  <div class="panel p-5 mt-6">
+    <p class="eyebrow">Chronological split (no shuffling, no future leakage)</p>
+    {% set total = metrics.split.train.rows + metrics.split.validation.rows + metrics.split.test.rows %}
+    <div class="flex h-9 rounded-lg overflow-hidden mt-4 text-xs font-semibold text-slate-950">
+      {% for key, color in [('train', '#22d3ee'), ('validation', '#a78bfa'), ('test', '#fbbf24')] %}
+        {% set s = metrics.split[key] %}
+        <div class="grid place-items-center" style="width:{{ (s.rows / total * 100) | round(1) }}%;background:{{ color }}">{{ key | capitalize }} {{ (s.rows / total * 100) | round | int }}%</div>
+      {% endfor %}
+    </div>
+    <div class="grid sm:grid-cols-3 gap-3 mt-3 text-xs text-slate-400">
+      {% for key in ['train', 'validation', 'test'] %}{% set s = metrics.split[key] %}
+        <div><b class="text-slate-200 capitalize">{{ key }}</b>: {{ s.start[:10] }} → {{ s.end[:10] }} · {{ "{:,}".format(s.rows) }} rows</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="panel mt-5 overflow-hidden">
+    <div class="p-5 pb-0"><p class="eyebrow">Held-out test period</p><h2 class="font-semibold mt-1">Model comparison</h2></div>
+    <div class="overflow-x-auto mt-3"><table class="data-table">
+      <thead><tr><th>Model</th><th class="num">Accuracy</th><th class="num">Macro precision</th><th class="num">Macro recall</th><th class="num">Macro F1</th><th class="num">Weighted F1</th><th class="num">Val. macro F1</th><th class="num">Train time</th></tr></thead>
+      <tbody>{% for m in metrics.models %}
+        <tr class="{{ 'bg-cyan-400/5' if m.name == metrics.selected_model }}">
+          <td>{{ m.name }} {% if m.name == metrics.selected_model %}<span class="chip chip-active ml-1 text-[10px] py-0.5">deployed</span>{% endif %}</td>
+          <td class="num">{{ '%.3f' % m.test.accuracy }}</td><td class="num">{{ '%.3f' % m.test.macro_precision }}</td>
+          <td class="num">{{ '%.3f' % m.test.macro_recall }}</td><td class="num font-semibold">{{ '%.3f' % m.test.macro_f1 }}</td>
+          <td class="num">{{ '%.3f' % m.test.weighted_f1 }}</td><td class="num text-slate-400">{{ '%.3f' % m.validation.macro_f1 }}</td>
+          <td class="num text-slate-400">{{ m.fit_seconds }} s</td></tr>
+      {% endfor %}</tbody></table></div>
+    <p class="text-xs text-slate-500 p-5 pt-3">Macro F1 weights all four levels equally, so the rarer High and Severe classes count as much as Low. That makes it the main metric here. Accuracy alone would reward always predicting "Low".</p>
+  </div>
+
+  <div class="grid lg:grid-cols-2 gap-5 mt-5">
+    <div class="panel p-5"><p class="eyebrow">Per-class F1 (test)</p><h2 class="font-semibold mt-1">How well each level is detected</h2>
+      <div class="chart-box mt-4"><canvas id="f1-chart" aria-label="Per-class F1 by model"></canvas></div></div>
+    <div class="panel p-5"><p class="eyebrow">Explainability</p><h2 class="font-semibold mt-1">Feature importance · {{ metrics.selected_model }}</h2>
+      <div class="chart-box mt-4"><canvas id="fi-chart" aria-label="Feature importance"></canvas></div>
+      <p class="text-xs text-slate-500 mt-2">One-hot encoded columns are summed back to their original feature.{% if 'XGBoost' in metrics.selected_model %} XGBoost reports gain-based importance, which favours split-heavy categorical features; compare it with the Random Forest values.{% endif %}</p></div>
+  </div>
+
+  <div class="panel p-5 mt-5">
+    <p class="eyebrow">Confusion matrices (test)</p><h2 class="font-semibold mt-1">Rows = actual level, columns = predicted level</h2>
+    <div class="grid md:grid-cols-3 gap-6 mt-5">
+      {% for m in metrics.models %}
+      <div class="overflow-x-auto"><h3 class="text-sm font-medium mb-2">{{ m.name }}</h3>
+        {% set cm = m.test.confusion_matrix %}
+        <table class="cm"><tr><th></th>{% for l in metrics.levels %}<th class="text-slate-400 font-normal">{{ l[:3] }}</th>{% endfor %}</tr>
+          {% for row in cm %}{% set rowsum = row | sum %}
+          <tr><th class="text-slate-400 font-normal text-right">{{ metrics.levels[loop.index0][:3] }}</th>
+            {% set i = loop.index0 %}
+            {% for v in row %}{% set f = (v / rowsum) if rowsum else 0 %}
+              <td style="background:rgba({{ '52,211,153' if loop.index0 == i else '244,63,94' }},{{ (0.08 + f * 0.8) | round(2) }})" title="{{ (f * 100) | round(1) }}% of actual {{ metrics.levels[i] }}">{{ "{:,}".format(v) }}</td>
+            {% endfor %}</tr>
+          {% endfor %}</table></div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="panel p-6 mt-5">
+    <p class="eyebrow">Limitations</p><h2 class="font-semibold mt-1">Read these before quoting the numbers</h2>
+    <ul class="list-disc pl-5 mt-3 space-y-2 text-sm text-slate-300">
+      <li><b>Synthetic data.</b> {{ metrics.dataset_note }} Scores on real sensor or GPS data will be lower, because real data has missing values, sensor faults and events no feature captures.</li>
+      <li><b>Vehicle count is an input.</b> Congestion follows closely from volume relative to capacity, so the model is a <i>nowcast</i> given the volume. Forecasting hours ahead without a known volume would need lag features and is harder.</li>
+      <li><b>Labels come from speed.</b> Levels are speed ÷ free-flow speed (≥0.75 Low, ≥0.50 Moderate, ≥0.30 High, below that Severe). Other definitions (e.g. travel-time index) give different labels.</li>
+      <li><b>Unseen events.</b> Incidents, protests, VIP movement and waterlogging appear only as random noise. The model cannot anticipate them.</li>
+      <li><b>Test period seasonality.</b> The test window covers {{ metrics.split.test.start[:7] }} to {{ metrics.split.test.end[:7] }}. Performance may differ in other seasons (for example deep monsoon or the Diwali period).</li>
+    </ul>
+  </div>
+{% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+{% if metrics %}
+<script>
+const metrics = {{ metrics | tojson }};
+const modelColors = ["#64748b", "#22d3ee", "#fbbf24", "#a78bfa"];
+drawChart("f1-chart", {
+  type: "bar",
+  data: { labels: metrics.levels, datasets: metrics.models.map((m, i) => ({
+    label: m.name, data: metrics.levels.map(l => m.test.per_class[l].f1), backgroundColor: modelColors[i % 4], borderRadius: 4 })) },
+  options: { scales: { y: { beginAtZero: true, max: 1 } } },
+});
+const best = metrics.models.find(m => m.name === metrics.selected_model);
+const fi = Object.entries(best.feature_importance).sort((a, b) => b[1] - a[1]);
+drawChart("fi-chart", {
+  type: "bar",
+  data: { labels: fi.map(([k]) => k), datasets: [{ data: fi.map(([, v]) => v), backgroundColor: "#22d3ee", borderRadius: 4 }] },
+  options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { callback: v => (v * 100).toFixed(0) + "%" } } } },
+});
+</script>
+{% endif %}
+{% endblock %}

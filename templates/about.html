@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}About{% endblock %}
+{% block content %}
+<section class="max-w-5xl mx-auto px-4 sm:px-5 py-10 space-y-6">
+  <div><p class="eyebrow">About the project</p>
+    <h1 class="text-2xl sm:text-3xl font-bold mt-2">AI-Based Traffic Congestion Prediction and Intelligent Urban Traffic Analytics Using Machine Learning</h1>
+    <p class="text-slate-300 mt-4">A 100% software-only web application. No sensors, cameras or IoT hardware are used. It predicts congestion levels (Low, Moderate, High, Severe) for major corridors in Bengaluru, Mumbai and Delhi, and analyses when and where congestion happens.</p></div>
+
+  <div class="panel p-6" id="dataset">
+    <p class="eyebrow">Dataset</p><h2 class="font-semibold text-lg mt-1">{{ 'Synthetic dataset' if dataset.synthetic else 'Imported dataset' }}</h2>
+    <p class="text-sm text-slate-300 mt-3">{{ dataset.note }}</p>
+    {% if dataset.synthetic %}
+    <ul class="list-disc pl-5 mt-3 text-sm text-slate-400 space-y-1">
+      <li>Hourly records, Jan 2024 – Jun 2025, 15 corridors (≈197,000 rows).</li>
+      <li>Simulates weekday AM/PM peaks, lighter weekends and holidays, festive-season load, yearly growth, monsoon rain (city-specific months), Delhi winter fog and random incidents.</li>
+      <li>Speed is derived from volume/capacity using a BPR-style volume-delay curve. Congestion level is speed ÷ free-flow speed.</li>
+      <li>To use real data, see <code>docs/DATASET.md</code> and run <code>python setup_data.py --csv your_data.csv</code>.</li>
+    </ul>
+    {% endif %}
+  </div>
+
+  <div class="panel overflow-hidden">
+    <div class="p-5 pb-0"><p class="eyebrow">Corridors covered</p></div>
+    <div class="overflow-x-auto mt-3"><table class="data-table">
+      <thead><tr><th>Corridor</th><th>City</th><th>Type</th><th class="num">Capacity (veh/hr)*</th><th class="num">Free-flow (km/h)*</th></tr></thead>
+      <tbody>{% for l in locations %}<tr><td>{{ l.name }}</td><td>{{ l.city }}</td><td class="text-slate-400">{{ l.road_type }}</td><td class="num">{{ "{:,}".format(l.capacity_vph) }}</td><td class="num">{{ l.free_flow_kmph }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="text-xs text-slate-500 p-5 pt-3">* Approximate planning values chosen for this project, not official survey figures.</p>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-5">
+    <div class="panel p-6"><p class="eyebrow">Modules</p>
+      <ol class="list-decimal pl-5 mt-3 text-sm text-slate-300 space-y-1">
+        <li>Dashboard with KPIs and charts</li><li>Congestion prediction by location, date, time, volume and rain</li>
+        <li>Location-wise and peak-hour analysis</li><li>Historical prediction records</li>
+        <li>Model evaluation and comparison</li><li>CSV / PDF reporting</li><li>Weather (rainfall) impact analysis</li>
+      </ol></div>
+    <div class="panel p-6"><p class="eyebrow">Technology</p>
+      <ul class="mt-3 text-sm text-slate-300 space-y-1">
+        <li><b>Backend:</b> Python, Flask, SQLite</li><li><b>ML:</b> pandas, scikit-learn (Random Forest), XGBoost</li>
+        <li><b>Frontend:</b> Tailwind CSS (compiled locally), Chart.js, vanilla JavaScript</li><li><b>Reports:</b> ReportLab (PDF), CSV</li>
+      </ul></div>
+  </div>
+</section>
+{% endblock %}

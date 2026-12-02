@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<section class="hero relative overflow-hidden">
+  <div class="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-950/40"></div>
+  <div class="relative max-w-7xl mx-auto px-4 sm:px-5 py-12 md:py-16 grid md:grid-cols-[1.1fr_.9fr] gap-10 items-center">
+    <div>
+      <p class="eyebrow mb-4">Bengaluru · Mumbai · Delhi</p>
+      <h1 class="text-3xl sm:text-4xl md:text-5xl font-bold leading-tight">Predict congestion on India's busiest corridors <span class="text-cyan-300">before you leave.</span></h1>
+      <p class="text-slate-300 mt-5 max-w-xl">Machine-learning congestion prediction and traffic analytics for 15 major corridors, from Silk Board Junction to the Western Express Highway and ITO.</p>
+      <div class="flex flex-wrap gap-3 mt-7">
+        <a href="{{ url_for('predict_page') }}" class="btn btn-primary">Predict congestion →</a>
+        <a href="{{ url_for('analysis_page') }}" class="btn btn-ghost">Explore peak hours</a>
+      </div>
+    </div>
+    <div class="panel p-4 hidden md:block">
+      <img src="{{ url_for('static', filename='images/01_smart_city_traffic.svg') }}" class="w-full rounded-xl" alt="Illustration of a city road with traffic">
+    </div>
+  </div>
+</section>
+
+<section class="max-w-7xl mx-auto px-4 sm:px-5 py-8">
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+    <div><p class="eyebrow">Overview</p><h2 class="text-2xl font-bold mt-1">Traffic KPIs</h2>
+      <p id="period" class="text-slate-500 text-sm mt-1"></p></div>
+    <div id="city-chips" class="flex flex-wrap gap-2"></div>
+  </div>
+  <div id="kpis" class="grid grid-cols-2 lg:grid-cols-6 gap-3"></div>
+
+  <div class="grid lg:grid-cols-3 gap-5 mt-6">
+    <div class="panel p-5 lg:col-span-2">
+      <div class="flex justify-between items-start"><div><p class="eyebrow">Weekday pattern</p><h3 class="font-semibold mt-1">Average vehicles per hour</h3></div></div>
+      <div class="chart-box mt-4"><canvas id="hourly-chart" aria-label="Average weekday vehicles per hour"></canvas></div>
+    </div>
+    <div class="panel p-5">
+      <p class="eyebrow">Distribution</p><h3 class="font-semibold mt-1">Congestion levels (all hours)</h3>
+      <div class="chart-box mt-4"><canvas id="level-chart" aria-label="Share of hours by congestion level"></canvas></div>
+    </div>
+  </div>
+
+  <div class="grid lg:grid-cols-2 gap-5 mt-5">
+    <div class="panel p-5">
+      <p class="eyebrow">City comparison</p><h3 class="font-semibold mt-1">% of hours with High or Severe congestion</h3>
+      <div class="chart-box mt-4" style="height:220px"><canvas id="city-chart" aria-label="Congested hours by city"></canvas></div>
+    </div>
+    <div class="panel p-5">
+      <div class="flex justify-between items-start"><div><p class="eyebrow">Hotspots</p><h3 class="font-semibold mt-1">Most congested corridors</h3></div>
+        <a href="{{ url_for('analysis_page') }}" class="text-sm text-cyan-300">Full analysis →</a></div>
+      <ol id="hotspots" class="mt-4 space-y-3"></ol>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadDashboard(city) {
+  const d = await fetchJSON(`/api/dashboard?city=${encodeURIComponent(city)}`);
+  const k = d.kpis;
+  document.getElementById("period").textContent = `Data period: ${k.start.slice(0, 10)} to ${k.end.slice(0, 10)}`;
+  const cards = [
+    [fmt(k.records), "Hourly records", `${k.locations} corridors`],
+    [`${k.avg_speed} km/h`, "Average speed", "all hours"],
+    [`${k.pct_congested}%`, "Congested hours", "High + Severe"],
+    [fmt(k.avg_vehicles), "Avg vehicles / hr", "per corridor"],
+    [k.peak_hour ? hourLabel(k.peak_hour.hour) : "-", "Weekday peak hour", k.peak_hour ? `${fmt(k.peak_hour.vehicles)} veh/hr` : ""],
+    [k.worst_location ? `${k.worst_location.pct}%` : "-", "Busiest corridor", k.worst_location ? k.worst_location.location_name : ""],
+  ];
+  document.getElementById("kpis").innerHTML = cards.map(([v, l, s]) =>
+    `<div class="kpi"><b>${escapeHtml(v)}</b><span>${l}</span><small title="${escapeHtml(s)}">${escapeHtml(s)}</small></div>`).join("");
+
+  const weekday = d.hourly.filter(r => r.is_weekend === 0);
+  const cities = [...new Set(weekday.map(r => r.city))];
+  drawChart("hourly-chart", {
+    type: "line",
+    data: {
+      labels: [...Array(24).keys()].map(hourLabel),
+      datasets: cities.map(c => ({
+        label: c, data: weekday.filter(r => r.city === c).map(r => r.vehicles),
+        borderColor: CITY_COLORS[c], backgroundColor: CITY_COLORS[c] + "22", fill: cities.length === 1,
+        tension: .35, pointRadius: 0, borderWidth: 2.5,
+      })),
+    },
+    options: { interaction: { mode: "index", intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: "vehicles / hour" } } } },
+  });
+
+  drawChart("level-chart", {
+    type: "doughnut",
+    data: { labels: Object.keys(d.levels), datasets: [{ data: Object.values(d.levels), backgroundColor: Object.keys(d.levels).map(l => LEVEL_COLORS[l]), borderWidth: 0 }] },
+    options: { cutout: "62%", plugins: { legend: { position: "bottom" },
+      tooltip: { callbacks: { label: ctx => { const t = ctx.dataset.data.reduce((a, b) => a + b, 0); return ` ${ctx.label}: ${(ctx.raw / t * 100).toFixed(1)}%`; } } } } },
+  });
+
+  drawChart("city-chart", {
+    type: "bar",
+    data: { labels: d.cities.map(c => c.city), datasets: [
+      { label: "High + Severe %", data: d.cities.map(c => c.pct_congested), backgroundColor: d.cities.map(c => CITY_COLORS[c.city]), borderRadius: 6 },
+    ] },
+    options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { callback: v => v + "%" } } } },
+  });
+
+  const max = Math.max(...d.top_locations.map(l => l.pct_congested), 1);
+  document.getElementById("hotspots").innerHTML = d.top_locations.map((l, i) => `
+    <li class="grid grid-cols-[1.5rem_1fr_auto] gap-3 items-center">
+      <span class="text-slate-500 text-sm">${i + 1}</span>
+      <div class="min-w-0"><div class="text-sm truncate">${escapeHtml(l.location_name)} <span class="text-slate-500">· ${escapeHtml(l.city)}</span></div>
+        <div class="prob-track mt-1.5"><div class="prob-fill" style="width:${l.pct_congested / max * 100}%;background:${CITY_COLORS[l.city]}"></div></div></div>
+      <span class="text-sm tabular-nums">${l.pct_congested}%</span>
+    </li>`).join("");
+}
+cityChips(document.getElementById("city-chips"), city => loadDashboard(city).catch(e => alert(e.message)));
+</script>
+{% endblock %}

@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Analysis{% endblock %}
+{% block content %}
+<section class="max-w-7xl mx-auto px-4 sm:px-5 py-10">
+  <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+    <div><p class="eyebrow">Location-wise &amp; peak-hour analysis</p><h1 class="text-2xl sm:text-3xl font-bold mt-2">When and where does traffic jam?</h1>
+      <p class="text-slate-400 text-sm mt-2 max-w-2xl">Filter by city, then pick a corridor to drill into its weekly heatmap, hourly profile, monthly trend and rain impact.</p></div>
+    <div class="flex flex-col sm:flex-row gap-3 sm:items-center">
+      <div id="city-chips" class="flex flex-wrap gap-2"></div>
+      <label class="field sm:w-72"><span class="sr-only">Corridor</span><select id="location"></select></label>
+    </div>
+  </div>
+
+  <div class="panel mt-6 overflow-hidden">
+    <div class="p-5 pb-0"><p class="eyebrow">Corridor ranking</p><h2 class="font-semibold mt-1">Congestion by location</h2></div>
+    <div class="overflow-x-auto mt-3"><table class="data-table">
+      <thead><tr><th>#</th><th>Corridor</th><th>City</th><th>Type</th><th class="num">Avg speed</th><th class="num">Avg veh/hr</th><th class="num">% High+Severe</th><th class="num">% Severe</th><th>Slowest weekday hour</th></tr></thead>
+      <tbody id="ranking"></tbody></table></div>
+  </div>
+
+  <div class="panel p-5 mt-5">
+    <div class="flex flex-col sm:flex-row justify-between gap-3">
+      <div><p class="eyebrow">Peak-hour heatmap</p><h2 class="font-semibold mt-1">% of hours congested · <span id="scope-label" class="text-cyan-300"></span></h2></div>
+      <div class="flex items-center gap-2 text-xs text-slate-400">0%<div class="w-28 h-2 rounded-full" style="background:linear-gradient(90deg,#1e293b,#fbbf24,#f43f5e)"></div>100%</div>
+    </div>
+    <div class="overflow-x-auto"><div id="heatmap" class="heatmap mt-5 min-w-[640px]"></div></div>
+  </div>
+
+  <div class="grid lg:grid-cols-2 gap-5 mt-5">
+    <div class="panel p-5"><p class="eyebrow">Hourly profile</p><h2 class="font-semibold mt-1">Average speed: weekday vs weekend</h2>
+      <div class="chart-box mt-4"><canvas id="hourly-chart" aria-label="Average speed by hour"></canvas></div></div>
+    <div class="panel p-5"><p class="eyebrow">Seasonality</p><h2 class="font-semibold mt-1">Monthly % congested hours</h2>
+      <div class="chart-box mt-4"><canvas id="monthly-chart" aria-label="Monthly congestion trend"></canvas></div></div>
+  </div>
+
+  <div class="panel p-5 mt-5 grid lg:grid-cols-[1fr_1.2fr] gap-6 items-center">
+    <div><p class="eyebrow">Weather impact</p><h2 class="font-semibold mt-1">Rainfall vs speed (07:00–21:00)</h2>
+      <p class="text-slate-400 text-sm mt-3">Rainfall is recorded for the same city and hour as each traffic record, so the comparison is aligned in time and place. Only daytime hours are used, so a dry night doesn't look faster than a rainy rush hour simply because of the time of day.</p>
+      <div id="rain-table" class="mt-4 text-sm"></div></div>
+    <div class="chart-box"><canvas id="rain-chart" aria-label="Speed by rainfall band"></canvas></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentCity = "";
+const locSelect = document.getElementById("location");
+
+async function fillLocations() {
+  const { locations } = await getLocations();
+  locSelect.innerHTML = `<option value="">All corridors${currentCity ? " in " + currentCity : ""}</option>` +
+    locations.filter(l => !currentCity || l.city === currentCity).map(l => `<option value="${l.location_id}">${escapeHtml(l.name)}</option>`).join("");
+}
+
+function heatColor(pct) {
+  const t = Math.min(pct / 100, 1);
+  const mix = (a, b, f) => a.map((v, i) => Math.round(v + (b[i] - v) * f));
+  const c = t < .5 ? mix([30, 41, 59], [251, 191, 36], t * 2) : mix([251, 191, 36], [244, 63, 94], (t - .5) * 2);
+  return `rgb(${c.join(",")})`;
+}
+
+async function loadAnalysis() {
+  const loc = locSelect.value;
+  const d = await fetchJSON(`/api/analysis?city=${currentCity}&location=${loc}`);
+  document.getElementById("scope-label").textContent = loc ? locSelect.selectedOptions[0].textContent : (currentCity || "All cities");
+
+  document.getElementById("ranking").innerHTML = d.locations.map((l, i) => `
+    <tr class="${l.location_id === loc ? "bg-cyan-400/5" : ""}"><td class="text-slate-500">${i + 1}</td>
+      <td><button class="text-left hover:text-cyan-300" data-loc="${l.location_id}">${escapeHtml(l.location_name)}</button></td>
+      <td>${escapeHtml(l.city)}</td><td class="text-slate-400">${escapeHtml(l.road_type)}</td>
+      <td class="num">${l.avg_speed} km/h</td><td class="num">${fmt(l.avg_vehicles)}</td>
+      <td class="num">${l.pct_congested}%</td><td class="num">${l.pct_severe}%</td>
+      <td>${l.worst_hour !== null ? `${hourLabel(l.worst_hour)} <span class="text-slate-500">(${l.worst_hour_speed} km/h)</span>` : "-"}</td></tr>`).join("");
+
+  const cells = {}; d.heatmap.forEach(c => cells[`${c.day_of_week}-${c.hour}`] = c);
+  let html = `<div></div>` + [...Array(24).keys()].map(h => `<div class="hlbl">${h % 3 === 0 ? String(h).padStart(2, "0") : ""}</div>`).join("");
+  DAYS.forEach((day, di) => {
+    html += `<div class="lbl">${day}</div>`;
+    for (let h = 0; h < 24; h++) {
+      const c = cells[`${di}-${h}`] || { pct: 0, speed: "-" };
+      html += `<div class="cell" style="background:${heatColor(c.pct)}" title="${day} ${hourLabel(h)}: ${c.pct}% congested, avg ${c.speed} km/h"></div>`;
+    }
+  });
+  document.getElementById("heatmap").innerHTML = html;
+
+  // Hourly speed (average across cities in scope)
+  const byKey = {};
+  d.hourly.forEach(r => { const k = `${r.is_weekend}-${r.hour}`; (byKey[k] = byKey[k] || []).push(r.speed); });
+  const avg = a => a ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : null;
+  drawChart("hourly-chart", {
+    type: "line",
+    data: { labels: [...Array(24).keys()].map(hourLabel), datasets: [
+      { label: "Weekday", data: [...Array(24).keys()].map(h => avg(byKey[`0-${h}`])), borderColor: "#22d3ee", backgroundColor: "#22d3ee22", fill: true, tension: .35, pointRadius: 0, borderWidth: 2.5 },
+      { label: "Weekend", data: [...Array(24).keys()].map(h => avg(byKey[`1-${h}`])), borderColor: "#a78bfa", tension: .35, pointRadius: 0, borderWidth: 2.5, borderDash: [5, 4] },
+    ] },
+    options: { interaction: { mode: "index", intersect: false }, scales: { y: { title: { display: true, text: "km/h" } } } },
+  });
+
+  const months = [...new Set(d.monthly.map(r => r.year_month))];
+  const cities = [...new Set(d.monthly.map(r => r.city))];
+  drawChart("monthly-chart", {
+    type: "line",
+    data: { labels: months, datasets: cities.map(c => ({
+      label: c, data: months.map(m => (d.monthly.find(r => r.city === c && r.year_month === m) || {}).pct_congested ?? null),
+      borderColor: CITY_COLORS[c], tension: .3, pointRadius: 2, borderWidth: 2 })) },
+    options: { scales: { y: { beginAtZero: true, ticks: { callback: v => v + "%" } } } },
+  });
+
+  const bands = d.rain.map(r => r.band.slice(2));
+  drawChart("rain-chart", {
+    type: "bar",
+    data: { labels: bands, datasets: [
+      { label: "Avg speed (km/h)", data: d.rain.map(r => r.speed), backgroundColor: "#22d3ee", borderRadius: 6, yAxisID: "y" },
+      { label: "% congested", data: d.rain.map(r => r.pct_congested), backgroundColor: "#f43f5e", borderRadius: 6, yAxisID: "y1" },
+    ] },
+    options: { scales: { y: { beginAtZero: true, position: "left", title: { display: true, text: "km/h" } },
+      y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { callback: v => v + "%" } } } },
+  });
+  document.getElementById("rain-table").innerHTML = `<table class="data-table"><thead><tr><th>Rain band</th><th class="num">Hours</th><th class="num">Speed</th><th class="num">% congested</th></tr></thead><tbody>` +
+    d.rain.map((r, i) => `<tr><td>${bands[i]}</td><td class="num">${fmt(r.hours)}</td><td class="num">${r.speed}</td><td class="num">${r.pct_congested}%</td></tr>`).join("") + "</tbody></table>";
+}
+
+document.getElementById("ranking").addEventListener("click", e => {
+  const b = e.target.closest("[data-loc]"); if (!b) return;
+  locSelect.value = b.dataset.loc; loadAnalysis(); window.scrollTo({ top: document.getElementById("heatmap").offsetTop - 160, behavior: "smooth" });
+});
+locSelect.addEventListener("change", loadAnalysis);
+cityChips(document.getElementById("city-chips"), async city => { currentCity = city; await fillLocations(); loadAnalysis(); });
+</script>
+{% endblock %}

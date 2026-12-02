@@ -1,27 +1,52 @@
-"""Baseline predictor.
+"""Loads the trained model and turns a user scenario into a congestion prediction."""
+from __future__ import annotations
 
-This transparent rule-based baseline makes the starter runnable immediately.
-Replace it with a trained scikit-learn/XGBoost model after preparing a real dataset.
-"""
-def predict_congestion(hour: int, day_of_week: int, vehicle_count: float):
-    # Simple illustrative baseline only — not a validated traffic model.
-    rush_hour = hour in range(7, 10) or hour in range(16, 20)
-    weekend = day_of_week in (5, 6)
-    adjusted = vehicle_count * (1.15 if rush_hour else 1.0) * (0.85 if weekend else 1.0)
+from datetime import date
+from pathlib import Path
 
-    if adjusted < 250:
-        level, score, advice = "Low", 0.22, "Traffic is expected to move freely."
-    elif adjusted < 600:
-        level, score, advice = "Moderate", 0.48, "Allow a little extra travel time."
-    elif adjusted < 1000:
-        level, score, advice = "High", 0.73, "Consider an alternate route or departure time."
-    else:
-        level, score, advice = "Severe", 0.91, "Expect significant delays; avoid this corridor if possible."
+import joblib
+import numpy as np
+import pandas as pd
 
-    return {
-        "level": level,
-        "congestion_index": round(min(score + (adjusted / 5000), 0.99), 2),
-        "adjusted_vehicle_estimate": round(adjusted),
-        "advice": advice,
-        "model_note": "Illustrative baseline. Train and validate an ML model before real-world use."
-    }
+from .locations import CITIES, CONGESTION_LEVELS, LOCATION_BY_ID, is_holiday
+
+# Severity weight per class, used to turn class probabilities into a 0-1 congestion index.
+_SEVERITY = np.array([0.1, 0.4, 0.7, 0.95])
+
+_ADVICE = {
+    "Low": "Traffic is expected to move freely.",
+    "Moderate": "Expect slower stretches; allow 10-15 minutes extra.",
+    "High": "Heavy traffic likely. Consider leaving earlier/later or using {transit}.",
+    "Severe": "Gridlock-level delays likely. Avoid this corridor if possible and prefer {transit}.",
+}
+
+
+class CongestionPredictor:
+    def __init__(self, model_path: Path):
+        bundle = joblib.load(model_path)
+        self.model = bundle["model"]
+        self.model_name = bundle["model_name"]
+        self.features = bundle["features"]
+
+    def predict(self, location_id: str, travel_date: date, hour: int, vehicle_count: int, rain_mm: float = 0.0) -> dict:
+        loc = LOCATION_BY_ID[location_id]
+        dow = travel_date.weekday()
+        holiday = is_holiday(travel_date)
+        row = pd.DataFrame([{
+            "city": loc["city"], "location_id": location_id, "hour": hour, "day_of_week": dow,
+            "month": travel_date.month, "is_weekend": int(dow >= 5), "is_holiday": int(holiday),
+            "rain_mm": float(rain_mm), "vehicle_count": int(vehicle_count),
+        }])[self.features]
+        proba = self.model.predict_proba(row)[0]
+        idx = int(np.argmax(proba))
+        level = CONGESTION_LEVELS[idx]
+        return {
+            "level": level,
+            "confidence": round(float(proba[idx]), 3),
+            "probabilities": {lvl: round(float(p), 3) for lvl, p in zip(CONGESTION_LEVELS, proba)},
+            "congestion_index": round(float(np.dot(proba, _SEVERITY)), 3),
+            "volume_capacity_ratio": round(vehicle_count / loc["capacity_vph"], 2),
+            "is_holiday": holiday,
+            "advice": _ADVICE[level].format(transit=CITIES[loc["city"]]["transit"]),
+            "model_name": self.model_name,
+        }

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<section class="max-w-7xl mx-auto px-4 sm:px-5 py-10">
+  <div class="grid lg:grid-cols-[1.3fr_.7fr] gap-6 items-center">
+    <div><p class="eyebrow">CSV &amp; PDF reporting</p><h1 class="text-2xl sm:text-3xl font-bold mt-2">Download reports</h1>
+      <p class="text-slate-400 text-sm mt-3 max-w-2xl">Export analytics and prediction records for your project report, a spreadsheet, or a presentation. Choose a city to filter the city-aware reports.</p>
+      <div id="city-chips" class="flex flex-wrap gap-2 mt-5"></div></div>
+    <img src="{{ url_for('static', filename='images/06_vehicle_flow.svg') }}" class="rounded-2xl border border-white/10 hidden lg:block" alt="">
+  </div>
+
+  <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
+    {% for href, title, desc, kind, city_aware in [
+      ('/reports/report.pdf', 'Full analytics report', 'KPIs, city comparison, corridor ranking, model evaluation and recent predictions.', 'PDF', true),
+      ('/reports/locations.csv', 'Corridor summary', 'Average speed, volume, % congested and slowest hour for every corridor.', 'CSV', true),
+      ('/reports/predictions.csv', 'Prediction history', 'All predictions made in the app with inputs, level and confidence.', 'CSV', true),
+      ('/reports/model_comparison.csv', 'Model comparison', 'Accuracy, precision, recall and F1 for every model on validation and test.', 'CSV', false),
+    ] %}
+    <a class="panel p-5 flex flex-col hover:border-cyan-300/40 transition" data-href="{{ href }}" data-city-aware="{{ 1 if city_aware else 0 }}" href="{{ href }}">
+      <span class="chip self-start {{ 'chip-active' if kind == 'PDF' }}">{{ kind }}</span>
+      <h2 class="font-semibold mt-4">{{ title }}</h2>
+      <p class="text-sm text-slate-400 mt-2 flex-1">{{ desc }}</p>
+      <span class="text-cyan-300 text-sm mt-4">Download ↓</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+cityChips(document.getElementById("city-chips"), city => {
+  document.querySelectorAll("[data-href]").forEach(a => {
+    a.href = a.dataset.cityAware === "1" && city ? `${a.dataset.href}?city=${city}` : a.dataset.href;
+  });
+});
+</script>
+{% endblock %}

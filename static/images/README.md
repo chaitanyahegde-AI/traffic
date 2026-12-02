@@ -1,1 +1,1 @@
-The SVG files in this folder are original local vector illustrations created for this starter. You can replace them with properly licensed photographs or project-specific visual assets.
+Images: the SVGs are original illustrations from the project image packs (01-06 from traffic-project-images-pack, city-night and traffic-illustration from the starter). favicon.svg was added for this project. Illustrative only: not screenshots of live traffic or real results.

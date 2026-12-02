@@ -1,0 +1,86 @@
+"""City and corridor metadata shared by the data generator, trainer, predictor and web app.
+
+The corridor names are real, well-known roads/junctions in Bengaluru, Mumbai and Delhi.
+The numeric attributes (capacity, free-flow speed) are approximate planning values chosen
+for the synthetic dataset; they are NOT official survey figures.
+"""
+from datetime import date
+
+CONGESTION_LEVELS = ["Low", "Moderate", "High", "Severe"]
+
+# Speed ratio (observed speed / free-flow speed) thresholds used to label congestion.
+# ratio >= 0.75 -> Low, >= 0.50 -> Moderate, >= 0.30 -> High, otherwise Severe.
+LEVEL_THRESHOLDS = [(0.75, "Low"), (0.50, "Moderate"), (0.30, "High"), (0.0, "Severe")]
+
+CITIES = {
+    "Bengaluru": {
+        "label": "Bengaluru (Bangalore)",
+        "am_peak": 9.5, "pm_peak": 19.0,
+        "monsoon_months": [6, 7, 8, 9, 10], "rain_day_prob": 0.45, "rain_mean_mm": 5.0,
+        "dry_rain_day_prob": 0.05,
+        "transit": "Namma Metro or BMTC buses",
+    },
+    "Mumbai": {
+        "label": "Mumbai",
+        "am_peak": 9.5, "pm_peak": 19.0,
+        "monsoon_months": [6, 7, 8, 9], "rain_day_prob": 0.75, "rain_mean_mm": 10.0,
+        "dry_rain_day_prob": 0.02,
+        "transit": "Mumbai suburban local trains or Mumbai Metro",
+    },
+    "Delhi": {
+        "label": "Delhi NCR",
+        "am_peak": 9.0, "pm_peak": 18.5,
+        "monsoon_months": [7, 8, 9], "rain_day_prob": 0.40, "rain_mean_mm": 8.0,
+        "dry_rain_day_prob": 0.03,
+        "transit": "Delhi Metro or DTC buses",
+    },
+}
+
+# capacity_vph: approximate total vehicles/hour the corridor carries before breaking down.
+# demand_factor: synthetic-only knob for how heavily loaded the corridor is relative to capacity.
+LOCATIONS = [
+    # Bengaluru
+    {"location_id": "blr-silk-board", "city": "Bengaluru", "name": "Silk Board Junction", "road_type": "Junction", "capacity_vph": 6500, "free_flow_kmph": 45, "demand_factor": 1.16, "lat": 12.9172, "lon": 77.6229},
+    {"location_id": "blr-orr-marathahalli", "city": "Bengaluru", "name": "Outer Ring Road - Marathahalli", "road_type": "Arterial", "capacity_vph": 7200, "free_flow_kmph": 55, "demand_factor": 1.12, "lat": 12.9569, "lon": 77.7011},
+    {"location_id": "blr-hebbal", "city": "Bengaluru", "name": "Hebbal Flyover", "road_type": "Flyover", "capacity_vph": 7800, "free_flow_kmph": 60, "demand_factor": 1.05, "lat": 13.0358, "lon": 77.5970},
+    {"location_id": "blr-kr-puram", "city": "Bengaluru", "name": "KR Puram - Old Madras Road", "road_type": "Arterial", "capacity_vph": 6000, "free_flow_kmph": 50, "demand_factor": 1.08, "lat": 13.0075, "lon": 77.6959},
+    {"location_id": "blr-hosur-road", "city": "Bengaluru", "name": "Hosur Road - Electronic City", "road_type": "Highway", "capacity_vph": 7000, "free_flow_kmph": 60, "demand_factor": 1.0, "lat": 12.8452, "lon": 77.6602},
+    # Mumbai
+    {"location_id": "mum-weh-andheri", "city": "Mumbai", "name": "Western Express Highway - Andheri", "road_type": "Highway", "capacity_vph": 9000, "free_flow_kmph": 65, "demand_factor": 1.06, "lat": 19.1176, "lon": 72.8563},
+    {"location_id": "mum-eeh-ghatkopar", "city": "Mumbai", "name": "Eastern Express Highway - Ghatkopar", "road_type": "Highway", "capacity_vph": 8500, "free_flow_kmph": 65, "demand_factor": 0.98, "lat": 19.0860, "lon": 72.9150},
+    {"location_id": "mum-sv-road-bandra", "city": "Mumbai", "name": "SV Road - Bandra", "road_type": "Arterial", "capacity_vph": 4200, "free_flow_kmph": 40, "demand_factor": 1.1, "lat": 19.0596, "lon": 72.8365},
+    {"location_id": "mum-lbs-kurla", "city": "Mumbai", "name": "LBS Marg - Kurla", "road_type": "Arterial", "capacity_vph": 4500, "free_flow_kmph": 40, "demand_factor": 1.07, "lat": 19.0726, "lon": 72.8845},
+    {"location_id": "mum-sion-panvel", "city": "Mumbai", "name": "Sion-Panvel Highway - Chembur", "road_type": "Highway", "capacity_vph": 8000, "free_flow_kmph": 65, "demand_factor": 0.95, "lat": 19.0522, "lon": 72.9005},
+    # Delhi
+    {"location_id": "del-ito", "city": "Delhi", "name": "ITO Junction", "road_type": "Junction", "capacity_vph": 7000, "free_flow_kmph": 45, "demand_factor": 1.08, "lat": 28.6280, "lon": 77.2410},
+    {"location_id": "del-ring-road-aiims", "city": "Delhi", "name": "Ring Road - AIIMS", "road_type": "Arterial", "capacity_vph": 8000, "free_flow_kmph": 55, "demand_factor": 1.05, "lat": 28.5672, "lon": 77.2100},
+    {"location_id": "del-nh48-dhaula-kuan", "city": "Delhi", "name": "NH-48 - Dhaula Kuan", "road_type": "Highway", "capacity_vph": 9500, "free_flow_kmph": 70, "demand_factor": 1.0, "lat": 28.5918, "lon": 77.1617},
+    {"location_id": "del-orr-nehru-place", "city": "Delhi", "name": "Outer Ring Road - Nehru Place", "road_type": "Arterial", "capacity_vph": 7500, "free_flow_kmph": 55, "demand_factor": 1.03, "lat": 28.5494, "lon": 77.2513},
+    {"location_id": "del-dnd-flyway", "city": "Delhi", "name": "DND Flyway", "road_type": "Expressway", "capacity_vph": 8000, "free_flow_kmph": 75, "demand_factor": 0.86, "lat": 28.5700, "lon": 77.2900},
+]
+
+LOCATION_BY_ID = {loc["location_id"]: loc for loc in LOCATIONS}
+
+# Major public holidays (national + widely observed festivals). Variable festival dates are
+# taken from published Indian holiday calendars; verify before using in a formal report.
+_FIXED_HOLIDAYS = [(1, 26), (8, 15), (10, 2), (12, 25)]  # Republic Day, Independence Day, Gandhi Jayanti, Christmas
+_VARIABLE_HOLIDAYS = {
+    2024: ["2024-03-25", "2024-03-29", "2024-04-11", "2024-10-12", "2024-11-01"],
+    2025: ["2025-03-14", "2025-03-31", "2025-04-18", "2025-10-02", "2025-10-20"],
+    2026: ["2026-03-04", "2026-03-21", "2026-04-03", "2026-10-20", "2026-11-08"],
+    2027: ["2027-03-22", "2027-03-10", "2027-03-26", "2027-10-09", "2027-10-29"],
+}
+
+
+def is_holiday(d: date) -> bool:
+    """Return True if the date is in the project's public-holiday list."""
+    if (d.month, d.day) in _FIXED_HOLIDAYS:
+        return True
+    return d.isoformat() in _VARIABLE_HOLIDAYS.get(d.year, [])
+
+
+def level_from_speed_ratio(ratio: float) -> str:
+    for threshold, level in LEVEL_THRESHOLDS:
+        if ratio >= threshold:
+            return level
+    return "Severe"
