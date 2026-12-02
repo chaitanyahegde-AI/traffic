@@ -87,31 +87,45 @@ def save_arrays(arrays: dict, out: Path) -> None:
     np.savez_compressed(out, **arrays)
 
 
-def build_road_network(out: Path = DEFAULT_OUT, tiles: int = 5, log=print) -> Path:
+# Public Overpass servers; on a failed/slow tile the next one is tried.
+OVERPASS_SERVERS = [
+    "https://overpass-api.de/api",
+    "https://overpass.kumi.systems/api",
+    "https://maps.mail.ru/osm/tools/overpass/api",
+]
+
+
+def build_road_network(out: Path = DEFAULT_OUT, tiles: int = 3, log=print) -> Path:
     """Download all tiles (with retries), merge, simplify and save. `log(message, done, total)` reports progress."""
     import networkx as nx
     import osmnx as ox  # imported here so the rest of the app does not need osmnx
 
-    ox.settings.requests_timeout = 300
-    ox.settings.use_cache = True          # finished tiles are cached, so a re-run resumes quickly
+    ox.settings.requests_timeout = 600
+    ox.settings.overpass_settings = "[out:json][timeout:{timeout}]{maxsize}"
+    ox.settings.overpass_rate_limit = False  # mirrors do not all offer /status; servers still throttle us fairly
+    ox.settings.use_cache = True             # finished tiles are cached in ./cache, so a re-run resumes quickly
     ox.settings.http_user_agent = "TrafficSense-India-student-project (osmnx)"
     boxes = _tiles(tiles)
     total = len(boxes) + 1
-    log(f"Downloading Bengaluru roads from OpenStreetMap in {len(boxes)} tiles ...", 0, total)
-    graphs = []
+    graphs, server = [], 0
     for k, bbox in enumerate(boxes, 1):
-        for attempt in range(1, 6):
+        for attempt in range(1, 7):
+            ox.settings.overpass_url = OVERPASS_SERVERS[server % len(OVERPASS_SERVERS)]
+            host = ox.settings.overpass_url.split("/")[2]
+            log(f"Downloading part {k} of {len(boxes)} from {host} (each part can take 1-3 minutes) ...", k - 1, total)
             try:
                 g = ox.graph_from_bbox(bbox, network_type="drive", simplify=False, retain_all=True, truncate_by_edge=True)
                 graphs.append(g)
-                log(f"Tile {k}/{len(boxes)} downloaded ({g.number_of_nodes():,} road points)", k, total)
+                log(f"Part {k} of {len(boxes)} done ({g.number_of_nodes():,} road points)", k, total)
                 break
-            except Exception as exc:  # network hiccups or an empty tile
-                if "no data" in str(exc).lower() or type(exc).__name__ == "InsufficientResponseError":
-                    log(f"Tile {k}/{len(boxes)} has no roads, skipped", k, total)
+            except Exception as exc:  # network hiccup, busy server or an empty tile
+                if type(exc).__name__ == "InsufficientResponseError" and "no data" in str(exc).lower():
+                    log(f"Part {k} of {len(boxes)} has no roads, skipped", k, total)
                     break
-                wait = 15 * attempt
-                log(f"Tile {k}/{len(boxes)} failed ({type(exc).__name__}); retry {attempt}/5 in {wait}s", k - 1, total)
+                server += 1  # try the next server
+                wait = 10 * attempt
+                log(f"Part {k} failed on {host} ({type(exc).__name__}); trying another server in {wait}s "
+                    f"(attempt {attempt}/6)", k - 1, total)
                 time.sleep(wait)
         else:
             raise RuntimeError("Could not download the road map. Check your internet connection and try again.")
@@ -133,7 +147,7 @@ def build_road_network(out: Path = DEFAULT_OUT, tiles: int = 5, log=print) -> Pa
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(DEFAULT_OUT))
-    parser.add_argument("--tiles", type=int, default=5, help="Split the area into N x N tiles (smaller requests)")
+    parser.add_argument("--tiles", type=int, default=3, help="Split the area into N x N tiles (smaller requests)")
     args = parser.parse_args()
     build_road_network(Path(args.out), args.tiles, log=lambda msg, *_: print(msg, flush=True))
 

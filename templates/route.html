@@ -14,9 +14,11 @@
   <div class="panel p-6 md:p-8 mt-6 max-w-3xl" id="build-panel">
     <p class="eyebrow">One-time setup</p>
     <h2 class="font-semibold text-xl mt-1">Downloading the Bengaluru road map</h2>
-    <p class="text-sm text-slate-300 mt-2">The route planner needs every drivable road in Bengaluru from OpenStreetMap. This happens <b>once</b> and takes about 5–10 minutes, depending on your internet. Keep this tab and the app running; the page opens the planner by itself when the map is ready.</p>
+    <p class="text-sm text-slate-300 mt-2">The route planner needs every drivable road in Bengaluru from OpenStreetMap. This happens <b>once</b> and usually takes 5–15 minutes, depending on your internet and how busy the OpenStreetMap servers are. Keep this tab and the app running; the page opens the planner by itself when the map is ready.</p>
     <div class="prob-track h-3 mt-6"><div id="build-bar" class="prob-fill" style="width:2%;background:#67e8f9"></div></div>
-    <p id="build-msg" class="text-sm text-slate-400 mt-3">Starting ...</p>
+    <div class="flex justify-between gap-4 mt-3 text-sm"><p id="build-msg" class="text-slate-300">Starting ...</p>
+      <p class="text-slate-500 shrink-0 tabular-nums"><span class="spinner"></span> <span id="build-time">0:00</span></p></div>
+    <p class="text-xs text-slate-500 mt-3">The bar moves after each part finishes; a single part can take a few minutes while the OpenStreetMap server prepares the data. The terminal running <code>python app.py</code> also prints each step.</p>
     <p id="build-err" class="text-sm text-rose-300 mt-3 hidden"></p>
     <button id="build-retry" class="btn btn-primary mt-4 hidden">Try again</button>
     <p class="text-xs text-slate-500 mt-6">Or build it from a terminal instead: <code>python -m routing.build_graph</code></p>
@@ -81,6 +83,8 @@ async function pollBuild(start) {
     if (st.ready) { location.reload(); return; }
     document.getElementById("build-bar").style.width = `${Math.max(2, st.done / st.total * 100)}%`;
     document.getElementById("build-msg").textContent = st.message || "Working ...";
+    const t = st.elapsed_s || 0;
+    document.getElementById("build-time").textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
     const err = document.getElementById("build-err"), retry = document.getElementById("build-retry");
     if (st.error && !st.running) {
       err.textContent = st.error; err.classList.remove("hidden"); retry.classList.remove("hidden"); return;

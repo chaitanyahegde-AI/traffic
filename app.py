@@ -7,6 +7,7 @@ database automatically (about 30-60 seconds). See README.md.
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -50,7 +51,7 @@ def create_app(config: dict | None = None) -> Flask:
         return _router["r"]
 
     # ---- one-time road-map download (runs in a background thread on first visit) ----
-    build_state = {"running": False, "done": 0, "total": 1, "message": "", "error": None}
+    build_state = {"running": False, "done": 0, "total": 1, "message": "", "error": None, "started": None}
 
     def start_road_build():
         if build_state["running"] or Path(app.config["ROADS_PATH"]).exists():
@@ -60,8 +61,11 @@ def create_app(config: dict | None = None) -> Flask:
         def run():
             try:
                 from routing.build_graph import build_road_network
-                build_road_network(Path(app.config["ROADS_PATH"]),
-                                   log=lambda msg, done, total: build_state.update(message=msg, done=done, total=total))
+                def log(msg, done, total):
+                    build_state.update(message=msg, done=done, total=total)
+                    print(f"[road map] {msg}", flush=True)  # also visible in the terminal
+
+                build_road_network(Path(app.config["ROADS_PATH"]), log=log)
             except ImportError:
                 build_state["error"] = "The osmnx package is missing. Run: pip install -r requirements.txt, then restart the app."
             except Exception as exc:  # shown on the page so the user knows what happened
@@ -69,7 +73,7 @@ def create_app(config: dict | None = None) -> Flask:
             finally:
                 build_state["running"] = False
 
-        build_state.update(running=True, error=None, done=0, total=1, message="Starting download ...")
+        build_state.update(running=True, error=None, done=0, total=1, message="Starting download ...", started=time.time())
         threading.Thread(target=run, daemon=True).start()
 
     def hotspot_ratios(travel_date: date, hours, rain_mm: float) -> tuple[dict, dict]:
@@ -248,7 +252,8 @@ def create_app(config: dict | None = None) -> Flask:
     def api_route_build():
         if request.method == "POST":
             start_road_build()
-        return jsonify({**build_state, "ready": Path(app.config["ROADS_PATH"]).exists()})
+        elapsed = int(time.time() - build_state["started"]) if build_state["started"] else 0
+        return jsonify({**build_state, "elapsed_s": elapsed, "ready": Path(app.config["ROADS_PATH"]).exists()})
 
     @app.route("/api/route/places")
     def api_route_places():
