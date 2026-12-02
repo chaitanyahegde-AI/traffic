@@ -1,0 +1,1 @@
+The SVG files in this folder are original local vector illustrations created for this starter. You can replace them with properly licensed photographs or project-specific visual assets.

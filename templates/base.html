@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}TrafficSense AI{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{ink:'#101827',panel:'#172235',cyanx:'#35d6d0'}}}}</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <nav class="border-b border-white/10 bg-slate-950/90">
+    <div class="max-w-7xl mx-auto px-5 py-4 flex items-center justify-between">
+      <a href="/" class="flex items-center gap-3 font-bold tracking-wide"><span class="w-9 h-9 rounded-xl bg-cyan-400 text-slate-950 grid place-items-center">TS</span> TrafficSense <span class="text-cyan-300">AI</span></a>
+      <div class="text-sm text-slate-400 hidden sm:block">Urban mobility intelligence · Software-only project</div>
+    </div>
+  </nav>
+  <main>{% block content %}{% endblock %}</main>
+  <footer class="max-w-7xl mx-auto px-5 py-8 text-xs text-slate-500">Academic project starter · Demo predictions are illustrative, not live traffic data.</footer>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body></html>

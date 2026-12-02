@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero relative overflow-hidden">
+  <div class="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-950/35"></div>
+  <div class="relative max-w-7xl mx-auto px-5 py-16 md:py-24 grid md:grid-cols-2 gap-10 items-center">
+    <div><p class="uppercase tracking-[.25em] text-cyan-300 text-xs font-semibold mb-4">Predict · Understand · Plan</p>
+      <h1 class="text-4xl md:text-6xl font-bold leading-tight">Smarter streets start with <span class="text-cyan-300">better predictions.</span></h1>
+      <p class="text-slate-300 mt-5 max-w-xl">Explore an AI-ready traffic congestion analytics dashboard. Estimate congestion using time, weekday and vehicle volume inputs.</p>
+      <a href="#predictor" class="inline-flex mt-8 rounded-xl bg-cyan-300 text-slate-950 font-bold px-6 py-3 hover:bg-cyan-200">Try prediction <span class="ml-3">↘</span></a>
+    </div>
+    <div class="rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-2xl">
+      <img src="{{ url_for('static', filename='images/traffic-illustration.svg') }}" class="w-full" alt="Illustration of a smart city road with traffic">
+      <div class="grid grid-cols-3 gap-3 mt-4 text-center"><div class="metric"><b>4</b><span>Congestion levels</span></div><div class="metric"><b>24h</b><span>Time coverage</span></div><div class="metric"><b>AI</b><span>Model-ready</span></div></div>
+    </div>
+  </div>
+</section>
+<section class="max-w-7xl mx-auto px-5 py-12 grid lg:grid-cols-[1.1fr_.9fr] gap-7" id="predictor">
+  <div class="panel rounded-3xl p-6 md:p-8">
+    <div class="flex justify-between items-start gap-4"><div><p class="text-cyan-300 text-xs uppercase tracking-widest">Prediction workspace</p><h2 class="text-2xl font-bold mt-2">Estimate congestion</h2><p class="text-slate-400 text-sm mt-2">Enter a scenario to get an illustrative baseline estimate.</p></div><span class="pill">Demo model</span></div>
+    <form id="prediction-form" class="grid sm:grid-cols-2 gap-5 mt-8">
+      <label class="field sm:col-span-2">Road / location<input name="location" value="Central Avenue" required></label>
+      <label class="field">Hour of day <select name="hour">{% for h in range(24) %}<option value="{{h}}" {% if h == 17 %}selected{% endif %}>{{ "%02d"|format(h) }}:00</option>{% endfor %}</select></label>
+      <label class="field">Day of week<select name="day_of_week">{% for d in range(7) %}<option value="{{d}}">{{ ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"][d] }}</option>{% endfor %}</select></label>
+      <label class="field sm:col-span-2">Estimated vehicles per hour<input name="vehicle_count" type="number" min="0" value="650" required></label>
+      <button class="sm:col-span-2 rounded-xl bg-cyan-300 text-slate-950 font-bold py-3 hover:bg-cyan-200" type="submit">Predict congestion</button>
+    </form>
+  </div>
+  <div class="panel rounded-3xl p-6 md:p-8 flex flex-col">
+    <p class="text-cyan-300 text-xs uppercase tracking-widest">Prediction result</p><h2 class="text-2xl font-bold mt-2">Traffic outlook</h2>
+    <div id="result-empty" class="flex-1 grid place-items-center text-center text-slate-500 py-12"><div><div class="text-5xl mb-4">⌁</div><p>Your prediction will appear here.</p></div></div>
+    <div id="result" class="hidden mt-7">
+      <div class="flex items-center justify-between"><span class="text-slate-400">Congestion level</span><span id="level" class="text-2xl font-bold">—</span></div>
+      <div class="h-3 bg-slate-800 rounded-full overflow-hidden mt-4"><div id="bar" class="h-full bg-cyan-300 rounded-full" style="width:0%"></div></div>
+      <div class="grid grid-cols-2 gap-3 mt-6"><div class="metric"><b id="index">—</b><span>Congestion index</span></div><div class="metric"><b id="vehicles">—</b><span>Adjusted estimate</span></div></div>
+      <p id="advice" class="text-slate-300 mt-6 leading-relaxed"></p><p id="model-note" class="text-xs text-amber-300/80 mt-5"></p>
+    </div>
+    <p id="error" class="text-rose-300 text-sm mt-4"></p>
+  </div>
+</section>
+<section class="max-w-7xl mx-auto px-5 pb-12">
+  <div class="flex items-end justify-between mb-5"><div><p class="text-cyan-300 text-xs uppercase tracking-widest">Recent activity</p><h2 class="text-2xl font-bold mt-2">Prediction history</h2></div><button id="refresh-history" class="text-sm text-cyan-300">Refresh ↻</button></div>
+  <div class="panel rounded-2xl overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-slate-400 border-b border-white/10"><th class="p-4">Location</th><th class="p-4">Hour</th><th class="p-4">Vehicles/hr</th><th class="p-4">Level</th><th class="p-4">Created</th></tr></thead><tbody id="history"><tr><td colspan="5" class="p-5 text-slate-500">No predictions yet.</td></tr></tbody></table></div></div>
+</section>
+{% endblock %}

@@ -1,0 +1,5 @@
+hour,day_of_week,vehicle_count,congestion_level
+8,0,720,High
+13,0,320,Moderate
+18,2,1100,Severe
+22,6,120,Low
