@@ -10,3 +10,5 @@ traffic.db
 data/traffic_india.csv
 data/traffic_india.meta.json
 ml/artifacts/
+# osmnx download cache (routing/build_graph.py)
+cache/

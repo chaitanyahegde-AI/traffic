@@ -20,6 +20,7 @@ File format (numpy .npz, all arrays):
 from __future__ import annotations
 
 import argparse
+import time
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +28,13 @@ import numpy as np
 # Covers BBMP Bengaluru plus Electronic City, Whitefield, Yelahanka and the airport (KIA).
 BBOX = {"north": 13.23, "south": 12.78, "east": 77.80, "west": 77.45}
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "roads" / "bengaluru_roads.npz"
+
+
+def _tiles(n: int) -> list[tuple]:
+    """Split BBOX into n x n (west, south, east, north) tiles."""
+    lats = np.linspace(BBOX["south"], BBOX["north"], n + 1)
+    lons = np.linspace(BBOX["west"], BBOX["east"], n + 1)
+    return [(float(lons[j]), float(lats[i]), float(lons[j + 1]), float(lats[i + 1])) for i in range(n) for j in range(n)]
 
 
 def _first(value):
@@ -82,15 +90,34 @@ def save_arrays(arrays: dict, out: Path) -> None:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(DEFAULT_OUT))
+    parser.add_argument("--tiles", type=int, default=5, help="Split the area into N x N tiles (smaller requests)")
     args = parser.parse_args()
 
+    import networkx as nx
     import osmnx as ox  # imported here so the web app does not need osmnx installed
 
-    ox.settings.requests_timeout = 600
-    ox.settings.overpass_settings = "[out:json][timeout:{timeout}][maxsize:2000000000]"
-    print("Downloading Bengaluru drivable roads from OpenStreetMap (this can take several minutes) ...")
-    bbox = (BBOX["west"], BBOX["south"], BBOX["east"], BBOX["north"])
-    G = ox.graph_from_bbox(bbox, network_type="drive", simplify=True, retain_all=False, truncate_by_edge=True)
+    ox.settings.requests_timeout = 300
+    ox.settings.use_cache = True          # finished tiles are cached, so a re-run resumes quickly
+    ox.settings.http_user_agent = "TrafficSense-India-student-project (osmnx)"
+    tiles = _tiles(args.tiles)
+    print(f"Downloading Bengaluru drivable roads from OpenStreetMap in {len(tiles)} tiles ...")
+    graphs = []
+    for k, bbox in enumerate(tiles, 1):
+        for attempt in range(1, 6):
+            try:
+                g = ox.graph_from_bbox(bbox, network_type="drive", simplify=False, retain_all=True, truncate_by_edge=True)
+                graphs.append(g)
+                print(f"  tile {k}/{len(tiles)}: {g.number_of_nodes():,} nodes")
+                break
+            except Exception as exc:  # network hiccups: wait and retry the same tile
+                wait = 20 * attempt
+                print(f"  tile {k}/{len(tiles)} failed ({type(exc).__name__}); retry {attempt}/5 in {wait}s")
+                time.sleep(wait)
+        else:
+            raise SystemExit("Could not download all tiles. Check your internet connection and run again.")
+
+    G = nx.compose_all(graphs)
+    G = ox.simplify_graph(G)
     G = ox.truncation.largest_component(G, strongly=True)  # every node can reach every other node
     print(f"  {G.number_of_nodes():,} intersections, {G.number_of_edges():,} road segments")
     arrays = graph_to_arrays(G)
