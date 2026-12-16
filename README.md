@@ -9,7 +9,7 @@ A 100% software-only Flask web application that predicts traffic congestion (Low
 | Module | Where |
 |---|---|
 | Dashboard: KPIs, hourly volume by city, congestion distribution, city comparison, hotspots | `/dashboard` |
-| Congestion prediction by corridor, date, hour, vehicle volume and rainfall, with class probabilities and advice | `/predict` |
+| Congestion prediction by corridor, date, hour, vehicle volume and rainfall, with class probabilities, advice and a **24-hour outlook** naming the best and worst time to travel | `/predict` |
 | **Route planner (Bengaluru):** any start → any destination on every drivable road, **fastest vs shortest** route, best time to leave | `/` (home page) |
 | Location-wise ranking, day × hour peak heatmap, weekday vs weekend, monthly trend | `/analysis` |
 | Weather impact: rainfall band vs speed and congestion | `/analysis` |
@@ -42,7 +42,7 @@ A 100% software-only Flask web application that predicts traffic congestion (Low
    ```powershell
    python app.py
    ```
-   **The first start takes about 30–60 seconds.** In that time the app generates the dataset (≈656k hourly rows), trains the three models and fills `traffic.db`. Later starts are instant.
+   The terminal shows the NammaRoute banner and animated training steps. **The first start takes about 1–2 minutes.** In that time the app generates the dataset (≈656k hourly rows), trains the three models and fills `traffic.db`. Later starts are instant.
 
 6. Open **http://127.0.0.1:5000**. The route planner opens first. The first time, it downloads the Bengaluru road map (5–10 minutes, progress bar shown).
 
