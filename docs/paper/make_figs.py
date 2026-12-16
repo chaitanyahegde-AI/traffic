@@ -32,7 +32,7 @@ fig.savefig(f"{OUT}/fig1_architecture.png", bbox_inches="tight"); plt.close(fig)
 
 # ---- Fig 2: methodology pipeline (vertical flow)
 fig, ax = plt.subplots(figsize=(3.5, 3.3)); ax.set_xlim(0, 1); ax.set_ylim(-0.01, 1.02); ax.axis("off")
-steps = [("1. Data acquisition", "Hourly records for 15 corridors"), ("2. Preparation", "Calendar, holiday and rain features"),
+steps = [("1. Data acquisition", "Hourly records for 50 corridors"), ("2. Preparation", "Calendar, rain and volume/capacity"),
          ("3. Labelling", "Speed ratio to four congestion levels"), ("4. Chronological split", "70% train / 15% validation / 15% test"),
          ("5. Model training", "Baseline, Random Forest, XGBoost"), ("6. Selection and deployment", "Best validation macro-F1 served by Flask")]
 h, gap = 0.125, 0.04
