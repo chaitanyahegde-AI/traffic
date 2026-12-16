@@ -11,7 +11,7 @@
     <p class="text-sm text-slate-300 mt-3">{{ dataset.note }}</p>
     {% if dataset.synthetic %}
     <ul class="list-disc pl-5 mt-3 text-sm text-slate-400 space-y-1">
-      <li>Hourly records, Jan 2024 – Jun 2025, 15 corridors (≈197,000 rows).</li>
+      <li>Hourly records, Jan 2024 – Jun 2025, 30 corridors (≈394,000 rows).</li>
       <li>Simulates weekday AM/PM peaks, lighter weekends and holidays, festive-season load, yearly growth, monsoon rain (city-specific months), Delhi winter fog and random incidents.</li>
       <li>Speed is derived from volume/capacity using a BPR-style volume-delay curve. Congestion level is speed ÷ free-flow speed.</li>
       <li>To use real data, see <code>docs/DATASET.md</code> and run <code>python setup_data.py --csv your_data.csv</code>.</li>
