@@ -2,7 +2,7 @@
 
 IMPORTANT — DATA PROVENANCE
 ---------------------------
-`generate_synthetic_dataset()` creates a SYNTHETIC hourly traffic dataset for 30 real
+`generate_synthetic_dataset()` creates a SYNTHETIC hourly traffic dataset for 50 real
 corridors in Bengaluru, Mumbai and Delhi. Its patterns (weekday AM/PM peaks, weekend
 dips, monsoon rain slowdowns, Delhi winter fog, festival holidays, random incidents) are
 modelled on widely reported urban traffic behaviour, but the numbers are simulated. They are

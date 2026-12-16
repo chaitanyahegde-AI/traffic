@@ -2,7 +2,7 @@
 
 SQLite file `traffic.db`, created by `database.py` (`Database.init_schema`). The DDL lives in the `SCHEMA` constant in that file.
 
-## `locations`: corridor metadata (30 rows)
+## `locations`: corridor metadata (50 rows)
 
 | Column | Type | Notes |
 |---|---|---|
@@ -14,7 +14,7 @@ SQLite file `traffic.db`, created by `database.py` (`Database.init_schema`). The
 | free_flow_kmph | REAL | uncongested speed, used to label congestion |
 | lat, lon | REAL | approximate coordinates |
 
-## `traffic_records`: hourly historical observations (≈394k rows)
+## `traffic_records`: hourly historical observations (≈656k rows)
 
 | Column | Type | Notes |
 |---|---|---|

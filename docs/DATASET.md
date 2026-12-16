@@ -8,8 +8,8 @@ No open, downloadable, hourly speed-and-volume dataset exists for Bengaluru, Mum
 
 ### What it contains
 
-- 30 real corridors (20 in Bengaluru, 5 each in Mumbai and Delhi, listed in `ml/locations.py`)
-- Hourly records from 1 Jan 2024 to 30 Jun 2025, ≈393,840 rows
+- 50 real corridors (40 in Bengaluru, 5 each in Mumbai and Delhi, listed in `ml/locations.py`)
+- Hourly records from 1 Jan 2024 to 30 Jun 2025, ≈656,400 rows
 - Columns: see `docs/DATABASE_SCHEMA.md` → `traffic_records`
 
 ### How values are simulated

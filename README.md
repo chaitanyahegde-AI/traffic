@@ -1,6 +1,6 @@
 # TrafficSense India — AI-Based Traffic Congestion Prediction & Urban Traffic Analytics
 
-A 100% software-only Flask web application that predicts traffic congestion (Low / Moderate / High / Severe) and analyses peak-hour patterns for **30 major corridors (20 in Bengaluru, 5 each in Mumbai and Delhi)**, such as Silk Board Junction, Outer Ring Road, the Western Express Highway, ITO and the DND Flyway.
+A 100% software-only Flask web application that predicts traffic congestion (Low / Moderate / High / Severe) and analyses peak-hour patterns for **50 major corridors (40 in Bengaluru, 5 each in Mumbai and Delhi)**, such as Silk Board Junction, Outer Ring Road, the Western Express Highway, ITO and the DND Flyway.
 
 > **Data notice.** The app ships with a **synthetic** dataset: the corridor names are real, the traffic numbers are simulated. Every page shows this. To use a real dataset, see [docs/DATASET.md](docs/DATASET.md).
 
@@ -42,7 +42,7 @@ A 100% software-only Flask web application that predicts traffic congestion (Low
    ```powershell
    python app.py
    ```
-   **The first start takes about 30–60 seconds.** In that time the app generates the dataset (≈394k hourly rows), trains the three models and fills `traffic.db`. Later starts are instant.
+   **The first start takes about 30–60 seconds.** In that time the app generates the dataset (≈656k hourly rows), trains the three models and fills `traffic.db`. Later starts are instant.
 
 6. Open **http://127.0.0.1:5000**. The route planner opens first. The first time, it downloads the Bengaluru road map (5–10 minutes, progress bar shown).
 
@@ -68,7 +68,7 @@ routing/
   router.py          Fastest/shortest path (Dijkstra), time-of-day speeds, hotspot ML integration
   landmarks.py       Well-known Bengaluru places for quick search
 ml/
-  locations.py       Cities, 30 corridors, holidays, congestion thresholds
+  locations.py       Cities, 50 corridors, holidays, congestion thresholds
   dataset.py         Synthetic data generator, real-data preparation, chronological split
   train_model.py     Baseline vs Random Forest vs XGBoost training and evaluation
   predictor.py       Loads the deployed model and makes predictions
