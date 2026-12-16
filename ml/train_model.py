@@ -27,12 +27,23 @@ from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precisio
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
+import terminal_ui as ui
+
 from .dataset import chronological_split, prepare_dataframe
-from .locations import CONGESTION_LEVELS
+from .locations import CONGESTION_LEVELS, LOCATION_BY_ID
 
 CATEGORICAL = ["city", "location_id"]
-NUMERIC = ["hour", "day_of_week", "month", "is_weekend", "is_holiday", "rain_mm", "vehicle_count"]
+NUMERIC = ["hour", "day_of_week", "month", "is_weekend", "is_holiday", "rain_mm", "vehicle_count", "vc_ratio"]
 FEATURES = CATEGORICAL + NUMERIC
+
+
+def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Volume/capacity ratio: vehicles per hour divided by the corridor's capacity.
+
+    The standard traffic-engineering measure of loading. Without it a model must infer each
+    corridor's capacity from its name, which gets harder as more corridors are added."""
+    capacity = df["location_id"].map({k: v["capacity_vph"] for k, v in LOCATION_BY_ID.items()})
+    return df.assign(vc_ratio=(df["vehicle_count"] / capacity).round(4))
 LABEL_TO_INT = {lvl: i for i, lvl in enumerate(CONGESTION_LEVELS)}
 
 
@@ -118,18 +129,20 @@ def train_and_evaluate(df: pd.DataFrame, model_dir: Path, fast: bool = False, da
     """Train all models, pick the best on validation, save model + metrics. Returns the metrics dict."""
     model_dir = Path(model_dir)
     model_dir.mkdir(parents=True, exist_ok=True)
-    train, val, test = chronological_split(df)
+    train, val, test = chronological_split(add_engineered_features(df))
     y = {name: part["congestion_level"].map(LABEL_TO_INT).to_numpy() for name, part in
          (("train", train), ("val", val), ("test", test))}
 
+    ui.info(f"Chronological split · train {len(train):,} · validation {len(val):,} · test {len(test):,} rows")
     results, fitted = [], {}
     candidates = {"Historical average (baseline)": HistoricalBaseline(), **build_models(fast)}
     for name, model in candidates.items():
-        print(f"  training {name} ...", flush=True)
-        t0 = time.perf_counter()
-        model.fit(train[FEATURES], y["train"])
-        fit_seconds = time.perf_counter() - t0
-        val_pred = model.predict(val[FEATURES])
+        with ui.task(f"Training {name}") as step:
+            t0 = time.perf_counter()
+            model.fit(train[FEATURES], y["train"])
+            fit_seconds = time.perf_counter() - t0
+            val_pred = model.predict(val[FEATURES])
+            step["detail"] = f"validation macro-F1 {f1_score(y['val'], val_pred, average='macro'):.3f}"
         t0 = time.perf_counter()
         test_pred = model.predict(test[FEATURES])
         predict_ms = (time.perf_counter() - t0) / max(len(test), 1) * 1000
@@ -164,8 +177,10 @@ def train_and_evaluate(df: pd.DataFrame, model_dir: Path, fast: bool = False, da
         "models": results,
     }
     (model_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
-    print(f"  selected: {best['name']} (validation macro-F1 {best['validation']['macro_f1']}, "
-          f"test macro-F1 {best['test']['macro_f1']})")
+    ui.rule("Test-period macro-F1 (unseen future data)")
+    for r in results:
+        ui.metric_bar(r["name"], r["test"]["macro_f1"], best=r["name"] == best["name"])
+    ui.ok(f"Deployed {best['name']}", f"accuracy {best['test']['accuracy']:.3f} · macro-F1 {best['test']['macro_f1']:.3f}")
     return metrics
 
 
@@ -175,6 +190,7 @@ def main():
     parser.add_argument("--out", default=str(Path(__file__).resolve().parent / "artifacts"))
     parser.add_argument("--fast", action="store_true", help="Fewer trees, for quick experiments")
     args = parser.parse_args()
+    ui.enable()
     df = prepare_dataframe(pd.read_csv(args.csv))
     train_and_evaluate(df, Path(args.out), fast=args.fast, dataset_note=f"Trained from {args.csv}")
 

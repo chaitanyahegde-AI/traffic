@@ -1,4 +1,4 @@
-# TrafficSense India — AI-Based Traffic Congestion Prediction & Urban Traffic Analytics
+# NammaRoute — AI Traffic Congestion Prediction & Fastest-Route Planning for Indian Cities
 
 A 100% software-only Flask web application that predicts traffic congestion (Low / Moderate / High / Severe) and analyses peak-hour patterns for **50 major corridors (40 in Bengaluru, 5 each in Mumbai and Delhi)**, such as Silk Board Junction, Outer Ring Road, the Western Express Highway, ITO and the DND Flyway.
 

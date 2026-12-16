@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}TrafficSense India{% endblock %} · TrafficSense India</title>
+  <title>{% block title %}NammaRoute{% endblock %} · NammaRoute</title>
   <link rel="icon" href="{{ url_for('static', filename='images/favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -17,8 +17,8 @@
   <header class="sticky top-0 z-30 border-b border-white/10 bg-slate-950/90 backdrop-blur">
     <div class="max-w-7xl mx-auto px-4 sm:px-5 py-2.5 md:py-0 md:h-16 flex flex-wrap md:flex-nowrap items-center gap-x-6 gap-y-2">
       <a href="{{ url_for('route_page') }}" class="flex items-center gap-2.5 font-bold tracking-wide shrink-0">
-        <span class="w-9 h-9 rounded-xl bg-cyan-300 text-slate-950 grid place-items-center text-sm">TS</span>
-        <span>TrafficSense <span class="text-cyan-300">India</span></span>
+        <span class="w-9 h-9 rounded-xl bg-cyan-300 text-slate-950 grid place-items-center text-sm">NR</span>
+        <span>Namma<span class="text-cyan-300">Route</span></span>
       </a>
       <nav class="nav-scroll w-full md:w-auto md:flex-1 flex gap-1 overflow-x-auto text-sm -mx-1 px-1">
         {% for endpoint, label in nav %}

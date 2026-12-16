@@ -184,3 +184,18 @@ def test_place_search(client):
 def test_road_build_status(client):
     st = client.get("/api/route/build").get_json()
     assert st["ready"] is True and st["running"] is False
+
+
+def test_day_outlook(client):
+    d = client.get("/api/predict/day?location=blr-silk-board&date=2026-12-16").get_json()
+    assert len(d["hours"]) == 24
+    assert 6 <= d["best_hour"] <= 22 and 0 <= d["worst_hour"] <= 23
+    assert all(h["level"] in CONGESTION_LEVELS for h in d["hours"])
+    assert client.get("/api/predict/day?location=blr-silk-board&date=bad").status_code == 400
+
+
+def test_volume_capacity_feature():
+    from ml.train_model import FEATURES, add_engineered_features
+    import pandas as pd
+    df = add_engineered_features(pd.DataFrame({"location_id": ["blr-silk-board"], "vehicle_count": [3250]}))
+    assert "vc_ratio" in FEATURES and df["vc_ratio"].iloc[0] == 0.5  # Silk Board capacity is 6,500 veh/hr

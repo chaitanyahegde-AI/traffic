@@ -213,8 +213,17 @@ class Router:
 
     def minutes_by_hour(self, edges: np.ndarray, weekend: bool, rain_mm: float, hotspot_by_hour: dict) -> list[float]:
         """Travel time of a fixed path for each departure hour 0-23 (for the 'best time to leave' chart)."""
+        edges = np.asarray(edges)
+        # Which positions along this path fall inside each hotspot: worked out once, reused for all 24 hours.
+        positions = {loc: np.flatnonzero(np.isin(edges, idx)) for loc, idx in self.hotspots.items()}
+        positions = {loc: pos for loc, pos in positions.items() if len(pos)}
+        length, free_flow = self.length[edges], self.free_flow[edges]
         out = []
         for h in range(24):
-            r = self.speed_ratio(h, weekend, rain_mm, hotspot_by_hour.get(h), edges=edges)
-            out.append(round(float((self.length[edges] / (self.free_flow[edges] * r / 3.6)).sum()) / 60, 1))
+            r = self.speed_ratio(h, weekend, rain_mm, None, edges=edges) * (1.0 + RAIN_SLOWDOWN * rain_mm)
+            for loc, pos in positions.items():
+                if loc in hotspot_by_hour.get(h, {}):
+                    r[pos] = hotspot_by_hour[h][loc]
+            r = r / (1.0 + RAIN_SLOWDOWN * rain_mm)
+            out.append(round(float((length / (free_flow * r / 3.6)).sum()) / 60, 1))
         return out

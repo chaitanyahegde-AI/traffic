@@ -35,6 +35,7 @@ class CongestionPredictor:
             "city": LOCATION_BY_ID[location_id]["city"], "location_id": location_id, "hour": hour,
             "day_of_week": dow, "month": travel_date.month, "is_weekend": int(dow >= 5),
             "is_holiday": int(is_holiday(travel_date)), "rain_mm": float(rain_mm), "vehicle_count": int(vehicle_count),
+            "vc_ratio": round(int(vehicle_count) / LOCATION_BY_ID[location_id]["capacity_vph"], 4),
         }
 
     def predict_proba(self, rows: list[dict]) -> np.ndarray:

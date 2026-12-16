@@ -104,7 +104,7 @@ def build_road_network(out: Path = DEFAULT_OUT, tiles: int = 3, log=print) -> Pa
     ox.settings.overpass_settings = "[out:json][timeout:{timeout}]{maxsize}"
     ox.settings.overpass_rate_limit = False  # mirrors do not all offer /status; servers still throttle us fairly
     ox.settings.use_cache = True             # finished tiles are cached in ./cache, so a re-run resumes quickly
-    ox.settings.http_user_agent = "TrafficSense-India-student-project (osmnx)"
+    ox.settings.http_user_agent = "NammaRoute-student-project (osmnx)"
     boxes = _tiles(tiles)
     total = len(boxes) + 1
     graphs, server = [], 0

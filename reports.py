@@ -40,11 +40,11 @@ def build_pdf(kpis: dict, cities: list[dict], locations: list[dict], metrics: di
               predictions: list[dict], dataset: dict) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
-                            topMargin=15 * mm, bottomMargin=15 * mm, title="TrafficSense India Report")
+                            topMargin=15 * mm, bottomMargin=15 * mm, title="NammaRoute Report")
     styles = getSampleStyleSheet()
     small = styles["BodyText"].clone("small", fontSize=8, leading=10, textColor=colors.HexColor("#475569"))
     story = [
-        Paragraph("TrafficSense India - Traffic Congestion Analytics Report", styles["Title"]),
+        Paragraph("NammaRoute - Traffic Congestion Analytics Report", styles["Title"]),
         Paragraph(f"Generated {datetime.now():%d %b %Y, %H:%M}", small),
         Spacer(1, 4 * mm),
         Paragraph(f"<b>Data source:</b> {dataset.get('note', '')}", small),

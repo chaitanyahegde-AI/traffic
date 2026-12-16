@@ -1,4 +1,4 @@
-"""TrafficSense India - Flask web application.
+"""NammaRoute - Flask web application.
 
 Run:  python app.py   then open http://127.0.0.1:5000
 On first start the app generates the dataset, trains the models and fills the SQLite
@@ -20,7 +20,12 @@ from ml.locations import CITIES, CONGESTION_LEVELS, LOCATION_BY_ID, LOCATIONS, i
 from ml.predictor import CongestionPredictor
 from routing.landmarks import search_landmarks
 from reports import build_pdf, to_csv
+import terminal_ui as ui
 from setup_data import dataset_info, default_paths, ensure_ready
+
+
+def paint_map(msg: str) -> str:
+    return ui.paint("[road map] ", ui.VIOLET) + msg
 
 PREDICTION_CSV_COLUMNS = ["id", "created_at", "city", "location_name", "travel_date", "hour", "day_of_week",
                           "vehicle_count", "rain_mm", "predicted_level", "confidence", "congestion_index", "model_name"]
@@ -63,7 +68,7 @@ def create_app(config: dict | None = None) -> Flask:
                 from routing.build_graph import build_road_network
                 def log(msg, done, total):
                     build_state.update(message=msg, done=done, total=total)
-                    print(f"[road map] {msg}", flush=True)  # also visible in the terminal
+                    ui.info(paint_map(msg))  # also visible in the terminal
 
                 build_road_network(Path(app.config["ROADS_PATH"]), log=log)
             except ImportError:
@@ -219,6 +224,33 @@ def create_app(config: dict | None = None) -> Flask:
         return jsonify({"id": pred_id, "location": loc, "travel_date": travel_date.isoformat(), "hour": hour,
                         "typical": typical, **result})
 
+    @app.route("/api/predict/day")
+    def api_predict_day():
+        """Congestion forecast for all 24 hours of one day on one corridor, using typical volumes."""
+        loc = location_arg()
+        if not loc:
+            abort(400, "location is required")
+        try:
+            travel_date = date.fromisoformat(request.args.get("date", ""))
+            rain = float(request.args.get("rain", 0) or 0)
+        except ValueError:
+            abort(400, "date must be YYYY-MM-DD and rain a number")
+        weekend_like = int(travel_date.weekday() >= 5 or is_holiday(travel_date))
+        volumes = db.typical_volumes(LOCATION_BY_ID[loc]["city"], weekend_like)
+        hours = [h for h in range(24) if (loc, h) in volumes]
+        if not hours:
+            return jsonify({"error": "No historical data for this corridor"}), 404
+        proba = predictor.predict_proba([predictor.feature_row(loc, travel_date, h, volumes[(loc, h)], rain) for h in hours])
+        severity = np.array([0.1, 0.4, 0.7, 0.95])
+        rows = [{"hour": h, "vehicles": volumes[(loc, h)], "level": CONGESTION_LEVELS[int(np.argmax(p))],
+                 "congestion_index": round(float(np.dot(p, severity)), 3)} for h, p in zip(hours, proba)]
+        daytime = [r for r in rows if 6 <= r["hour"] <= 22]
+        best = min(daytime, key=lambda r: r["congestion_index"])
+        worst = max(rows, key=lambda r: r["congestion_index"])
+        return jsonify({"location": LOCATION_BY_ID[loc]["name"], "date": travel_date.isoformat(),
+                        "hours": rows, "best_hour": best["hour"], "worst_hour": worst["hour"],
+                        "congested_hours": sum(r["level"] in ("High", "Severe") for r in rows)})
+
     @app.route("/api/typical")
     def api_typical():
         loc = location_arg()
@@ -332,7 +364,7 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.route("/health")
     def health():
-        return jsonify({"status": "ok", "app": "TrafficSense India", "model": predictor.model_name,
+        return jsonify({"status": "ok", "app": "NammaRoute", "model": predictor.model_name,
                         "records": db.record_count()})
 
     @app.errorhandler(400)
@@ -345,4 +377,13 @@ def create_app(config: dict | None = None) -> Flask:
 
 
 if __name__ == "__main__":
-    create_app().run(debug=True, use_reloader=False)
+    import logging
+
+    ui.enable()
+    ui.banner()
+    application = create_app()
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)  # keep the console clean; errors still show
+    import flask.cli
+    flask.cli.show_server_banner = lambda *args, **kwargs: None
+    ui.ready("http://127.0.0.1:5000", ["Route planner · Predict · Dashboard · Analysis · Models · Reports"])
+    application.run(host="127.0.0.1", port=5000, debug=False, use_reloader=False)
