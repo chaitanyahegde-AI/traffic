@@ -7,6 +7,7 @@ database automatically (about 30-60 seconds). See README.md.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -162,27 +163,46 @@ def create_app(config: dict | None = None) -> Flask:
     def api_locations():
         return jsonify({"cities": {k: v["label"] for k, v in CITIES.items()}, "locations": LOCATIONS})
 
+    # Historical traffic data only changes when the dataset is rebuilt (on start-up), so the
+    # aggregate views are computed once and kept in memory. This turns multi-second queries over
+    # hundreds of thousands of rows into instant responses.
+    _views: dict = {}
+    _views_lock = threading.Lock()
+
+    def dashboard_view(city):
+        key = ("dashboard", city)
+        if key not in _views:
+            data = {"kpis": db.kpis(city), "hourly": db.hourly_profile(city), "levels": db.level_distribution(city),
+                    "cities": db.city_comparison(), "top_locations": db.location_summary(city)[:6]}
+            with _views_lock:
+                _views[key] = data
+        return _views[key]
+
+    def analysis_view(city, loc):
+        key = ("analysis", city, loc)
+        if key not in _views:
+            data = {"locations": db.location_summary(city), "heatmap": db.heatmap(city, loc),
+                    "hourly": db.hourly_profile(city, loc), "monthly": db.monthly_trend(city, loc),
+                    "rain": db.rain_impact(city, loc)}
+            with _views_lock:
+                _views[key] = data
+        return _views[key]
+
+    def warm_views():
+        for city in [None, *CITIES]:
+            dashboard_view(city)
+            analysis_view(city, None)
+
+    if not app.config.get("TESTING"):
+        threading.Thread(target=warm_views, daemon=True).start()
+
     @app.route("/api/dashboard")
     def api_dashboard():
-        city = city_arg()
-        return jsonify({
-            "kpis": db.kpis(city),
-            "hourly": db.hourly_profile(city),
-            "levels": db.level_distribution(city),
-            "cities": db.city_comparison(),
-            "top_locations": db.location_summary(city)[:6],
-        })
+        return jsonify(dashboard_view(city_arg()))
 
     @app.route("/api/analysis")
     def api_analysis():
-        city, loc = city_arg(), location_arg()
-        return jsonify({
-            "locations": db.location_summary(city),
-            "heatmap": db.heatmap(city, loc),
-            "hourly": db.hourly_profile(city, loc),
-            "monthly": db.monthly_trend(city, loc),
-            "rain": db.rain_impact(city, loc),
-        })
+        return jsonify(analysis_view(city_arg(), location_arg()))
 
     @app.route("/api/predict", methods=["POST"])
     def api_predict():
